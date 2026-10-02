@@ -810,6 +810,16 @@ Test:
 * rate limits where relevant
 * network failure
 
+### Exit criteria
+
+- [x] Mojang integration verified
+- [x] Modrinth integration verified
+- [x] Playit integration verified
+- [x] Dynamic version resolution verified
+- [x] JRE mapping verified
+- [x] Server installation verified
+- [x] Error handling and timeouts verified
+
 ---
 
 # PHASE 7 — Discord Layer

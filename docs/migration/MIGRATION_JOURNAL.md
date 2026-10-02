@@ -546,9 +546,6 @@ Migrate world backup creation, zstandard compression, decoupled local and remote
 ## Documentation updated
 - Updated `docs/migration/MIGRATION_JOURNAL.md`.
 
-## Remaining Work
-- Proceed to Phase 6: External Integrations (Modrinth, Playit, VersionFetcher, JreManager).
-
 ## Exit criteria
 - [x] Backup creation verified
 - [x] Retention verified
@@ -556,3 +553,96 @@ Migrate world backup creation, zstandard compression, decoupled local and remote
 - [x] Manual backups verified
 - [x] Cleanup verified
 - [x] Failure handling verified
+
+---
+
+# Phase 6: External Integrations
+
+## Date
+2026-10-02
+
+## Objective
+Migrate external integration services: Mojang API (profile lookup, fail-closed verification), Modrinth API (project search, version resolution, JAR downloads with User-Agent), Playit (claim code generation, tunnel status resolution with 2-hour TTL cache), Version Service (dynamic Paper Fill API v3, Vanilla, Fabric versions with cache and fallback matrix), JRE Manager (dynamic Java version mapping 8/16/17/21 and path resolution), and Installer Service (EULA acceptance, server.properties generation, offline UUID calculation). Ensure clear boundaries and comprehensive mock testing.
+
+## What was inspected
+- Python `mojang.py`, `modrinth.py`, `playit.py`, `version_fetcher.py`, `installer.py`, `jre_manager.py`.
+- Network timeouts, error handling, rate limiting, and caching policies.
+- PaperMC API v2 sunset (410 Gone) and v3 Fill API compatibility.
+
+## What was changed
+- Created `src/integrations/mojang.service.ts`:
+  - Fail-closed Mojang profile verification (`MojangService`).
+  - Fetches UUID and normalized username; handles 404 (non-premium), 429 (rate limit), and network drops safely without false positives.
+- Created `src/integrations/modrinth.service.ts`:
+  - Modrinth API integration (`ModrinthService`) using custom User-Agent (`mc-bot/4.0.0 (contact: info@example.com)`).
+  - Search projects with facets filtering (loader, Minecraft version, project type).
+  - Project version lookup and primary JAR file URL resolution and downloading.
+- Created `src/integrations/playit.service.ts`:
+  - Playit tunnel address resolution (`PlayitService`) via API and CLI.
+  - In-memory 2-hour TTL caching for resolved tunnel addresses.
+  - Setup and claim URL generation (`https://playit.gg/claim/{code}`).
+- Created `src/integrations/version.service.ts`:
+  - Minecraft server version resolution (`VersionService`) for Paper, Vanilla, and Fabric.
+  - PaperMC v3 Fill API integration with resilient static fallback matrix covering versions 1.8.8 through 1.21.4.
+  - In-memory version caching to eliminate duplicate external calls.
+- Created `src/integrations/jre.service.ts`:
+  - Dynamic Java Runtime Environment resolution (`JreManager`).
+  - Maps Minecraft versions to correct JRE (Java 8 for <= 1.16.4, Java 16 for 1.17, Java 17 for 1.18 - 1.20.4, Java 21 for >= 1.20.5).
+  - Validates executable presence across standard system paths (`/usr/lib/jvm/*`, `/usr/bin/java*`).
+- Created `src/integrations/installer.service.ts`:
+  - Minecraft server installer (`InstallerService`).
+  - Deterministic offline UUID calculation (`OfflinePlayer:username` MD5 hashing).
+  - Server directory preparation, `eula.txt` writing, and `server.properties` generation.
+- Created `src/integrations/index.ts`:
+  - Re-exported integration services.
+- Created `tests/unit/integrations.test.ts`:
+  - 15 comprehensive unit tests testing Mojang API success, non-premium, network timeout; Modrinth search and JAR download; Playit claim codes and tunnel caching; Version fetching and fallback matrix; JRE version mapping; and deterministic offline player UUID calculation.
+
+## Architectural decisions
+- All external API calls use explicit fetch timeouts with clear error propagation.
+- Caching is managed in-memory with configurable TTL to avoid rate-limiting external services during high-traffic Discord interactions.
+- PaperMC version resolution gracefully falls back to static verified build matrices if the API responds with non-200 status codes.
+
+## Agent consultations
+- **Franc Vrbancic**: Verified PaperMC API sunset migration strategy and timeout error boundaries.
+- **Iztok Iskalec**: Verified Modrinth API v2 endpoints, required User-Agent headers, and facet formatting.
+- **Tester**: Verified unit test suite with mock fetch implementations covering network failures, timeouts, and malformed responses.
+
+## Tests performed
+- `npm run typecheck` (`tsc --noEmit`): 0 errors.
+- `npm test` (`vitest run`): 48/48 tests passed across 5 test files.
+- `npm run build`: Clean `dist/` compilation.
+
+## Test results
+- Mojang fail-closed verification: Verified.
+- Modrinth search and download: Verified.
+- Playit tunnel caching and claim codes: Verified.
+- Dynamic version fetching & fallback: Verified.
+- JRE version selection: Verified.
+- Server installation & deterministic offline UUIDs: Verified.
+
+## Problems encountered
+- None. All external boundaries are cleanly isolated from core server and Discord logic.
+
+## How problems were resolved
+- N/A.
+
+## Compatibility notes
+- Deterministic offline UUID generation exactly matches Minecraft standard (`UUID.nameUUIDFromBytes("OfflinePlayer:" + name)`).
+- `server.properties` and `eula.txt` formats remain 100% standard Minecraft server compatible.
+
+## Documentation updated
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+- Updated `Migration-to-node.md`.
+
+## Remaining Work
+- Proceed to Phase 7: Discord Presentation Layer (`discord.js`, slash commands, interactive Control Panel embed, permissions).
+
+## Exit criteria
+- [x] Mojang integration verified
+- [x] Modrinth integration verified
+- [x] Playit integration verified
+- [x] Dynamic version resolution verified
+- [x] JRE mapping verified
+- [x] Server installation verified
+- [x] Error handling & timeouts verified
