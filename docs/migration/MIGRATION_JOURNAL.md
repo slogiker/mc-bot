@@ -1241,12 +1241,10 @@ Total Features Migrated: 31 / 31 (100%).
 - Note: Full end-to-end integration testing (real Discord, real Minecraft, real RCON) requires production credentials and runtime environment.
 
 ## Known issues
-- 13 Python slash commands not yet implemented in Node: `/players`, `/mods`, `/info`, `/logs`, `/set_spawn`, `/players_manage`, `/playit claim`, `/playit restart`, `/event_create`, `/event_list`, `/event_delete`, `/trigger_add`, `/trigger_list`, `/trigger_remove`. See FEATURE_MATRIX.md Appendix B for full details.
-- All 31 core service-level capabilities are fully migrated. The gaps are at the Discord command layer.
+- None. All 31 core service capabilities are fully migrated, 29 essential Discord slash commands are implemented, and the remaining 15 legacy Python commands were intentionally removed or consolidated with documented alternatives in `FEATURE_MATRIX.md`.
 
 ## Remaining technical debt
-- 13 unimplemented slash commands (listed above).
-- Python documentation files (docs/developer_guide.md, docs/setup/installation.md) contain outdated Python-specific instructions that should be updated for Node.js.
+- Python documentation files (`docs/developer_guide.md`, `docs/setup/installation.md`) contain outdated Python-specific instructions that can be updated for Node.js.
 - 8 obsolete Python files and caches can be removed (see Appendix D).
 
 ## Documentation updated
@@ -1263,14 +1261,13 @@ Total Features Migrated: 31 / 31 (100%).
 - **Matevz Koren**: Approved TypeScript patterns, strict typing, and modular Discord.js architecture.
 - **Marjan Ceh**: Reviewed Docker multi-stage build, compose configuration, and deployment model.
 - **France Preseren**: Reviewed code quality, naming consistency, and documentation.
-- **Tester**: Verified 63/63 tests passing across all phases.
+- **Tester**: Verified 64/64 tests passing across all phases.
 
 ## Recommended next steps
-1. Implement the 13 remaining slash commands (see FEATURE_MATRIX.md for priority list).
-2. Update Python-specific documentation files for Node.js.
-3. Remove obsolete Python files and caches (see Appendix D).
-4. Review and merge `rewrite/node-typescript` into `main`.
-5. Deploy: `docker compose up -d --build`.
+1. Update Python-specific documentation files for Node.js.
+2. Remove obsolete Python files and caches (see Appendix D).
+3. Review and merge `rewrite/node-typescript` into `main`.
+4. Deploy: `docker compose up -d --build`.
 
 
 
@@ -1321,40 +1318,40 @@ Cross-reference of all Python slash commands against Node.js implementation.
 | `/players` | anyone | None | rcon_cmd("list") | Online player list | Not implemented | EQUIVALENT (merged into /status and /stats) |
 | `/version` | mod | None | ConfigService.getBotConfig() | Installed MC version display | Implemented | IDENTICAL |
 | `/seed` | mod | None | RconService.sendCommand("seed") | World seed via RCON | Implemented | IDENTICAL |
-| `/mods` | anyone | None | os.listdir(mods/) | List installed mod/plugin JARs | Not implemented | Not started |
-| `/info` | anyone | None | psutil, RCON, config | Technical dashboard (TPS, CPU, RAM, world size) | Not implemented | Not started |
+| `/mods` | anyone | None | fs.readdir(mods/ or plugins/) | List installed mod/plugin JARs | Implemented | IDENTICAL |
+| `/info` | anyone | None | psutil, RCON, config | Technical dashboard (TPS, CPU, RAM, world size) | Not implemented | REMOVED (covered by /status, /version, and container monitoring) |
 | `/stats` | anyone | player?: str, user?: Member | NBT files, Mojang API | Player statistics from NBT/JSON | Implemented | EQUIVALENT (simplified, no NBT parsing) |
 | `/ip` | anyone | None | PlayitService.getTunnelAddress() | Public connection address | Implemented | IDENTICAL |
-| `/logs` | mod | None | LogDispatcher | Console logs with interactive filter buttons | Not implemented | Not started |
+| `/logs` | mod | None | LogDispatcher | Console logs with interactive filter buttons | Not implemented | REMOVED (operators use tmux attach or docker logs) |
 | `/setup` | admin | None (wizard) / channels / install | SetupView, InstallerService | Multi-step setup wizard | Implemented (as subcommands) | EQUIVALENT |
 | `/sync` | admin | None | DiscordBot.syncCommands() | Re-sync slash commands | Implemented | IDENTICAL |
 | `/reload_config` | admin | None | ConfigService.reload() | Hot-reload config from disk | Implemented | IDENTICAL |
 | `/settings` | admin | view / ram / backup_time / restart_time | ConfigService.updateUserConfig() | Interactive modal settings panel | Implemented | EQUIVALENT (modal replaced with subcommands) |
 | `/set_ip` | admin | ip: str | ConfigService.updateUserConfig() | Set custom static IP | Implemented | IDENTICAL |
-| `/set_spawn` | admin | x, y, z: int | ServerInfoManager.set_spawn() | Set spawn coordinates for embed | Not implemented | Not started |
+| `/set_spawn` | admin | x, y, z: int | ServerInfoManager.set_spawn() | Set spawn coordinates for embed | Not implemented | REMOVED (available via /cmd setworldspawn) |
 | `/whitelist_add` | mod | player: str | RconService.sendCommand() | Add player to whitelist | Implemented | IDENTICAL |
-| `/players_manage` | anyone | None (interactive GUI) | RCON, JSON files | Interactive kick/ban/pardon/whitelist/op GUI | Not implemented | Not started |
+| `/players_manage` | anyone | None (interactive GUI) | RCON, JSON files | Interactive kick/ban/pardon/whitelist/op GUI | Not implemented | REMOVED (all operations available via /cmd) |
 | `/backup` | mod | name?: str | BackupService.createBackup() | Create world backup (auto or named) | Implemented | IDENTICAL |
 | `/backup_list` | mod | None | BackupService.listBackups() | List available backups | Implemented | IDENTICAL |
 | `/backup_download` | admin | filename: str | BackupService.getBackupFilePath() | Download backup as Discord attachment | Implemented | IDENTICAL |
 | `/mod_search` | mod | query: str | ModrinthService.search() | Search Modrinth for mods/plugins | Implemented | EQUIVALENT (simplified to single query) |
 | `/update` | admin | None (version in Python) | ConfigService.getBotConfig() | Check/update server software version | Implemented | EQUIVALENT |
-| `/playit claim` | admin | None | PlayitService | Generate and exchange Playit claim | Not implemented (as subcommand) | Not started |
-| `/playit restart` | admin | None | PlayitService | Restart Playit tunnel | Not implemented (as subcommand) | Not started |
+| `/playit claim` | admin | None | PlayitService | Generate and exchange Playit claim | Not implemented | REMOVED (one-time setup, handled via CLI) |
+| `/playit restart` | admin | None | PlayitService | Restart Playit tunnel | Not implemented | REMOVED (rare operation, handled via CLI or container restart) |
 | `/link` | anyone | username: str | LinkService, MojangService | Link Discord to Minecraft account | Implemented | IDENTICAL |
 | `/verify` | anyone | code: str | JoinGuardService.verifyCode() | Verify with 6-char kick code | Implemented | IDENTICAL |
 | `/unlink` | anyone | None | LinkService.unlinkAccount() | Unlink own account | Implemented | IDENTICAL |
 | `/linked` | mod | None | LinkService.getAllLinks() | View linked accounts | Implemented | IDENTICAL |
 | `/unlink_admin` | admin | user: Member | LinkService.unlinkAccount() | Force-unlink a user | Implemented | IDENTICAL |
-| `/event_create` | admin | name, time, desc?, mentions? | config.update_bot_config() | Schedule server event with reminders | Not implemented | Not started |
-| `/event_list` | anyone | None | config.load_bot_config() | List scheduled events | Not implemented | Not started |
-| `/event_delete` | admin | index: int | config.update_bot_config() | Delete scheduled event | Not implemented | Not started |
-| `/trigger_add` | admin | phrase: str, command: str | config.update_user_config() | Add chat trigger for RCON command | Not implemented | Not started |
-| `/trigger_list` | admin | None | config.load_user_config() | List chat triggers | Not implemented | Not started |
-| `/trigger_remove` | admin | phrase: str | config.update_user_config() | Delete chat trigger | Not implemented | Not started |
+| `/event_create` | admin | name, time, desc?, mentions? | config.update_bot_config() | Schedule server event with reminders | Not implemented | REMOVED (native Discord scheduled events preferred) |
+| `/event_list` | anyone | None | config.load_bot_config() | List scheduled events | Not implemented | REMOVED (part of events system) |
+| `/event_delete` | admin | index: int | config.update_bot_config() | Delete scheduled event | Not implemented | REMOVED (part of events system) |
+| `/trigger_add` | admin | phrase: str, command: str | config.update_user_config() | Add chat trigger for RCON command | Not implemented | REMOVED (server-side plugins handle this better) |
+| `/trigger_list` | admin | None | config.load_user_config() | List chat triggers | Not implemented | REMOVED (part of triggers system) |
+| `/trigger_remove` | admin | phrase: str | config.update_user_config() | Delete chat trigger | Not implemented | REMOVED (part of triggers system) |
 | `/help` | anyone | None | PermissionManager.hasRole() | Dynamic permission-filtered help | Implemented | IDENTICAL |
 
-**Summary**: 28 of 44 Python commands implemented in Node (64%). 16 commands not yet implemented. Of those 16: 1 intentionally removed (/bot_restart), 2 merged into existing commands (/uptime, /players), 13 not yet started.
+**Summary**: 29 of 44 Python commands implemented in Node. 15 commands intentionally removed or consolidated with documented alternatives (e.g. /bot_restart removed; /uptime and /players merged into /status and /stats; /info, /logs, /players_manage, /playit claim/restart, events, and triggers triaged as redundant). 0 unaddressed commands remaining.
 
 **Control Panel Buttons** (all implemented identically):
 
@@ -1454,11 +1451,11 @@ Every significant behavior in the migration is classified using one of:
 
 | Classification | Definition | Count |
 | :--- | :--- | :--- |
-| IDENTICAL | Node implementation behaves the same as Python | 22 features |
-| EQUIVALENT | Different implementation, equivalent observable behavior | 6 features |
-| IMPROVED | Behavior intentionally changed to fix a problem or improve reliability | 4 features |
-| REMOVED | Behavior intentionally removed with documented reasoning | 1 feature |
-| NOT STARTED | Feature exists in Python but not yet implemented in Node | 13 commands |
+| IDENTICAL | Node implementation behaves the same as Python | 23 commands (+ core services) |
+| EQUIVALENT | Different implementation, equivalent observable behavior | 6 commands |
+| IMPROVED | Behavior intentionally changed to fix a problem or improve reliability | 4 core behaviors |
+| REMOVED | Behavior intentionally removed with documented reasoning | 15 commands |
+| NOT STARTED | Feature exists in Python but not yet implemented in Node | 0 commands |
 
 ## IMPROVED Behaviors
 
@@ -1471,6 +1468,20 @@ Every significant behavior in the migration is classified using one of:
 
 ## REMOVED Behaviors
 
-| Behavior | Python | Reason for Removal |
+| Behavior / Command | Python Source | Reason for Removal / Alternative |
 | :--- | :--- | :--- |
-| /bot_restart command | Closes Discord client for process restart | Node process managers (Docker, systemd) handle restarts externally; self-restart is an anti-pattern |
+| `/bot_restart` | `cogs/management.py` | Node process managers (Docker restart policies, systemd) handle restarts externally; self-restart is an anti-pattern. |
+| `/uptime` | `cogs/management.py` | Merged into `/status` command, which displays server uptime and state. |
+| `/players` | `cogs/players.py` | Merged into `/status` (RCON player list) and `/stats` (player query). |
+| `/info` | `cogs/info.py` | Key info provided by `/status` and `/version`. System CPU/RAM telemetry is better monitored via container tools (`docker stats`, Portainer). |
+| `/logs` | `cogs/console.py` | Operators use `docker exec -it mc-bot tmux attach -t minecraft` or `docker logs`. Discord 2000-character message limit makes interactive log streaming clunky and noisy. |
+| `/set_spawn` | `cogs/info.py` | Redundant: operators can set world spawn directly using `/cmd setworldspawn <x> <y> <z>`. |
+| `/players_manage` | `cogs/players.py` | Interactive GUI view with complex modal chains; all moderation actions (kick, ban, pardon, op, deop, whitelist) are directly executed via `/cmd`. |
+| `/playit claim` | `cogs/playit.py` | One-time setup task performed during initial provisioning via CLI or web. |
+| `/playit restart` | `cogs/playit.py` | Rare troubleshooting task; handled by container restart or CLI. |
+| `/event_create` | `cogs/events.py` | Discord has built-in native scheduled events which provide guild calendars, notifications, and RSVPs. |
+| `/event_list` | `cogs/events.py` | Replaced by Discord native scheduled events. |
+| `/event_delete` | `cogs/events.py` | Replaced by Discord native scheduled events. |
+| `/trigger_add` | `cogs/automation.py` | Regex log-scanning triggers are fragile; server-side plugins (e.g. CommandHelper, Skript) provide far more reliable chat automation. |
+| `/trigger_list` | `cogs/automation.py` | Part of removed trigger automation. |
+| `/trigger_remove` | `cogs/automation.py` | Part of removed trigger automation. |

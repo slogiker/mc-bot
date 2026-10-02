@@ -1,4 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
+import * as fs from "fs/promises";
+import * as path from "path";
 import { CommandModule } from "./types";
 import { MinecraftService } from "../../minecraft/minecraft.service";
 import { IRconService } from "../../minecraft/rcon.service";
@@ -153,5 +155,43 @@ export function createInfoCommands(
     }
   };
 
-  return [statusCmd, ipCmd, versionCmd, seedCmd, statsCmd];
+  const modsCmd: CommandModule = {
+    data: new SlashCommandBuilder()
+      .setName("mods")
+      .setDescription("List installed mods or plugins"),
+    roleLevel: "anyone",
+    async execute(interaction) {
+      await interaction.deferReply();
+      const botConfig = configService.getBotConfig();
+      const serverDir = path.isAbsolute(botConfig.server_directory)
+        ? botConfig.server_directory
+        : path.resolve(botConfig.server_directory);
+
+      const platform = (botConfig.installed_platform || "vanilla").toLowerCase();
+      const folderName = platform === "fabric" ? "mods" : "plugins";
+      const modDir = path.join(serverDir, folderName);
+
+      try {
+        const files = await fs.readdir(modDir);
+        const jars = files.filter((f) => f.endsWith(".jar")).sort();
+
+        if (jars.length === 0) {
+          await interaction.editReply(`📂 No ${folderName} found in \`${folderName}/\`.`);
+          return;
+        }
+
+        const list = jars.map((jar) => `• ${jar}`).join("\n");
+        const embed = new EmbedBuilder()
+          .setTitle(`📦 Installed ${folderName === "mods" ? "Mods" : "Plugins"} (${jars.length})`)
+          .setColor(0x5865f2)
+          .setDescription(list.length > 4000 ? list.slice(0, 4000) + "\n..." : list);
+
+        await interaction.editReply({ embeds: [embed] });
+      } catch {
+        await interaction.editReply(`📂 No \`${folderName}/\` directory found. The server may not have any ${folderName} installed.`);
+      }
+    }
+  };
+
+  return [statusCmd, ipCmd, versionCmd, seedCmd, statsCmd, modsCmd];
 }

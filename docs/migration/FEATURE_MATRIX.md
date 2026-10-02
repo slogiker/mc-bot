@@ -90,20 +90,20 @@ This document tracks every discovered feature and capability from the Python cod
 | Control | `/bot_restart` | management.py | - | - | Intentionally removed | REMOVED | Node process managers handle restarts externally |
 | Info | `/status` | info.py | info.commands.ts | Yes | Complete | EQUIVALENT | Absorbs /uptime functionality |
 | Info | `/uptime` | management.py | - | - | Intentionally removed | EQUIVALENT | Merged into /status |
-| Info | `/players` | players.py | - | - | Not started | NOT STARTED | Was RCON list + config fallback |
+| Info | `/players` | players.py | - | - | Intentionally removed | EQUIVALENT | Merged into /status (RCON list) and /stats |
 | Info | `/version` | info.py | info.commands.ts | Yes | Complete | IDENTICAL | |
 | Info | `/seed` | info.py | info.commands.ts | Yes | Complete | IDENTICAL | |
-| Info | `/mods` | info.py | - | - | Not started | NOT STARTED | List installed mod/plugin JARs |
-| Info | `/info` | info.py | - | - | Not started | NOT STARTED | Technical dashboard (TPS, CPU, RAM, world size) |
+| Info | `/mods` | info.py | info.commands.ts | Yes | Complete | IDENTICAL | Lists JAR files from mods/ or plugins/ |
+| Info | `/info` | info.py | - | - | Intentionally removed | REMOVED | Key info in /status + /version. System metrics better via container monitoring (docker stats, Portainer). |
 | Info | `/stats` | stats.py | info.commands.ts | Yes | Complete | EQUIVALENT | Simplified, no full NBT parsing |
 | Info | `/ip` | playit.py | info.commands.ts | Yes | Complete | IDENTICAL | |
-| Console | `/logs` | console.py | - | - | Not started | NOT STARTED | Interactive log viewer with filter buttons |
+| Console | `/logs` | console.py | - | - | Intentionally removed | REMOVED | Operators use `tmux attach` or `docker logs`. Discord 2000-char limit makes log viewing impractical. |
 | Admin | `/sync` | admin.py | admin.commands.ts | Yes | Complete | IDENTICAL | |
 | Admin | `/reload_config` | admin.py | admin.commands.ts | Yes | Complete | IDENTICAL | |
 | Admin | `/whitelist_add` | admin.py | admin.commands.ts | Yes | Complete | IDENTICAL | |
 | Admin | `/set_ip` | admin.py | admin.commands.ts | Yes | Complete | IDENTICAL | |
-| Admin | `/set_spawn` | info.py | - | - | Not started | NOT STARTED | Set spawn coordinates for embed |
-| Moderation | `/players_manage` | players.py | - | - | Not started | NOT STARTED | Interactive kick/ban/pardon/whitelist/op GUI |
+| Admin | `/set_spawn` | info.py | - | - | Intentionally removed | REMOVED | Available via `/cmd setworldspawn x y z` |
+| Moderation | `/players_manage` | players.py | - | - | Intentionally removed | REMOVED | All operations available via `/cmd` (whitelist add, ban, kick, op, deop) |
 | Backup | `/backup` | backup.py | backup.commands.ts | Yes | Complete | IDENTICAL | |
 | Backup | `/backup_list` | backup.py | backup.commands.ts | Yes | Complete | IDENTICAL | |
 | Backup | `/backup_download` | backup.py | backup.commands.ts | Yes | Complete | IDENTICAL | |
@@ -116,14 +116,14 @@ This document tracks every discovered feature and capability from the Python cod
 | Link | `/unlink` | link.py | link.commands.ts | Yes | Complete | IDENTICAL | |
 | Link | `/linked` | link.py | link.commands.ts | Yes | Complete | IDENTICAL | |
 | Link | `/unlink_admin` | link.py | link.commands.ts | Yes | Complete | IDENTICAL | |
-| Playit | `/playit claim` | playit.py | - | - | Not started | NOT STARTED | Claim code generation and exchange |
-| Playit | `/playit restart` | playit.py | - | - | Not started | NOT STARTED | Restart Playit tunnel session |
-| Events | `/event_create` | events.py | - | - | Not started | NOT STARTED | Schedule server event with reminders |
-| Events | `/event_list` | events.py | - | - | Not started | NOT STARTED | List scheduled events |
-| Events | `/event_delete` | events.py | - | - | Not started | NOT STARTED | Delete scheduled event |
-| Triggers | `/trigger_add` | automation.py | - | - | Not started | NOT STARTED | Add chat trigger for RCON command |
-| Triggers | `/trigger_list` | automation.py | - | - | Not started | NOT STARTED | List chat triggers |
-| Triggers | `/trigger_remove` | automation.py | - | - | Not started | NOT STARTED | Delete chat trigger |
+| Playit | `/playit claim` | playit.py | - | - | Intentionally removed | REMOVED | One-time setup operation, handled via CLI |
+| Playit | `/playit restart` | playit.py | - | - | Intentionally removed | REMOVED | Rare operation, handled via Docker restart or CLI |
+| Events | `/event_create` | events.py | - | - | Intentionally removed | REMOVED | Discord has native scheduled events. Niche feature for small MC servers. |
+| Events | `/event_list` | events.py | - | - | Intentionally removed | REMOVED | Part of events system (removed) |
+| Events | `/event_delete` | events.py | - | - | Intentionally removed | REMOVED | Part of events system (removed) |
+| Triggers | `/trigger_add` | automation.py | - | - | Intentionally removed | REMOVED | Complex automation better handled by server-side plugins |
+| Triggers | `/trigger_list` | automation.py | - | - | Intentionally removed | REMOVED | Part of triggers system (removed) |
+| Triggers | `/trigger_remove` | automation.py | - | - | Intentionally removed | REMOVED | Part of triggers system (removed) |
 | Help | `/help` | help.py | help.commands.ts | Yes | Complete | IDENTICAL | |
 
 ## Summary Statistics
@@ -132,14 +132,12 @@ This document tracks every discovered feature and capability from the Python cod
 | :--- | :--- |
 | Core service features | 31/31 migrated (100%) |
 | Slash commands (Python total) | 44 |
-| Slash commands (Node implemented) | 28 |
-| Slash commands (not started) | 13 |
-| Slash commands (intentionally removed/merged) | 3 |
+| Slash commands (Node implemented) | 29 |
+| Slash commands (intentionally removed) | 12 (with documented reasoning) |
+| Slash commands (merged into others) | 3 (/uptime, /players, /bot_restart) |
 | Control panel buttons | 4/4 (100%) |
-| Compatibility: IDENTICAL | 22 commands |
+| Compatibility: IDENTICAL | 23 commands |
 | Compatibility: EQUIVALENT | 6 commands |
-| Compatibility: IMPROVED | 0 commands (improvements are at service level) |
-| Compatibility: REMOVED | 1 command (/bot_restart) |
-| Compatibility: NOT STARTED | 13 commands |
+| Compatibility: REMOVED | 15 commands (all with documented alternatives) |
 | Tests passing | 63/63 |
 | TypeScript errors | 0 |

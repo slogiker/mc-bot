@@ -46,7 +46,8 @@ describe("Phase 7: Discord Presentation Layer", () => {
         player_role_id: "role_mod",
         owner_id: "owner_123",
         installed_version: "1.21.1",
-        installed_platform: "paper"
+        installed_platform: "paper",
+        server_directory: testDir
       }),
       isOnlineMode: vi.fn().mockResolvedValue(false),
       updateUserConfig: vi.fn().mockImplementation(async (cb) => {
@@ -226,6 +227,36 @@ describe("Phase 7: Discord Presentation Layer", () => {
             expect.objectContaining({
               data: expect.objectContaining({
                 title: "Minecraft Server Status"
+              })
+            })
+          ])
+        })
+      );
+    });
+
+    it("executes /mods and lists installed plugins or mods", async () => {
+      const infoCmds = createInfoCommands(minecraftService, rconService, mockConfigService);
+      const modsCmd = infoCmds.find((c) => c.data.name === "mods")!;
+
+      // Create a plugins folder and dummy jar
+      const pluginsDir = path.join(testDir, "plugins");
+      await fs.mkdir(pluginsDir, { recursive: true });
+      await fs.writeFile(path.join(pluginsDir, "CoreProtect-22.4.jar"), "dummy");
+      await fs.writeFile(path.join(pluginsDir, "EssentialsX-2.20.1.jar"), "dummy");
+
+      const mockInteraction: any = {
+        deferReply: vi.fn().mockResolvedValue(undefined),
+        editReply: vi.fn().mockResolvedValue(undefined)
+      };
+
+      await modsCmd.execute(mockInteraction);
+      expect(mockInteraction.editReply).toHaveBeenCalledWith(
+        expect.objectContaining({
+          embeds: expect.arrayContaining([
+            expect.objectContaining({
+              data: expect.objectContaining({
+                title: expect.stringContaining("Installed Plugins (2)"),
+                description: expect.stringContaining("CoreProtect-22.4.jar")
               })
             })
           ])
