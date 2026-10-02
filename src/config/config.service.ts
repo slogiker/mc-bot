@@ -6,6 +6,8 @@ import {
   EnvConfig,
   IConfigService,
 } from "./types";
+
+export { IConfigService };
 import {
   UserConfigSchema,
   BotConfigSchema,

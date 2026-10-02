@@ -49,6 +49,10 @@ export class MinecraftService extends EventEmitter {
     return res;
   }
 
+  async isRunning(): Promise<boolean> {
+    return this.serverManager.isRunning();
+  }
+
   async emergencyStop(): Promise<ServerOperationResult> {
     await this.rconService.disconnect();
     const res = await this.serverManager.emergencyStop();
@@ -56,6 +60,10 @@ export class MinecraftService extends EventEmitter {
     this.restartAttempts = 0;
     this.emit("server:emergency-stopped");
     return res;
+  }
+
+  async kill(): Promise<ServerOperationResult> {
+    return this.emergencyStop();
   }
 
   async restart(): Promise<ServerOperationResult> {

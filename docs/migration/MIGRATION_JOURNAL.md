@@ -635,9 +635,6 @@ Migrate external integration services: Mojang API (profile lookup, fail-closed v
 - Updated `docs/migration/MIGRATION_JOURNAL.md`.
 - Updated `Migration-to-node.md`.
 
-## Remaining Work
-- Proceed to Phase 7: Discord Presentation Layer (`discord.js`, slash commands, interactive Control Panel embed, permissions).
-
 ## Exit criteria
 - [x] Mojang integration verified
 - [x] Modrinth integration verified
@@ -646,3 +643,99 @@ Migrate external integration services: Mojang API (profile lookup, fail-closed v
 - [x] JRE mapping verified
 - [x] Server installation verified
 - [x] Error handling & timeouts verified
+
+---
+
+# Phase 7: Discord Presentation Layer
+
+## Date
+2026-10-02
+
+## Objective
+Migrate the entire Discord presentation layer using `discord.js` v14. Implement modular slash commands (`control`, `info`, `backup`, `admin`, `link`, `mods`, `settings`, `setup`, `help`), permission checking middleware, interactive sticky Control Panel embed with action buttons, and background presence updater. Enforce strict decoupling where commands delegate business logic to backend services.
+
+## What was inspected
+- Python `bot.py` and `cogs/` (`management.py`, `info.py`, `backup.py`, `admin.py`, `link.py`, `mods.py`, `settings.py`, `setup.py`, `help.py`, `control_panel.py`).
+- Discord permission trees and channel restriction logic (`restrict_command_channel`).
+- Control Panel interactive button UI flow (`cp_start`, `cp_stop`, `cp_restart`, `cp_status`).
+
+## What was changed
+- Created `src/security/link.service.ts`:
+  - Persistent link manager (`data/mc_links.json`) with atomic writes and mutex protection.
+  - Tracking of 30-minute verification grace and 12-hour disconnect grace.
+- Created `src/security/join-guard.service.ts`:
+  - Offline-mode anti-impersonation system generating 6-character verification codes.
+  - Automatic kick issuance via RCON with kick screen instructions.
+  - Collision detection granting emergency grace and dispatching DM alerts.
+- Created `src/discord/permissions.ts`:
+  - `PermissionManager` validating command channel boundaries (`command_channel_id`).
+  - Hierarchical role checks (`owner`, `admin`, `player`, `anyone`) and Guild Administrator override.
+- Created `src/discord/components/control-panel.ts`:
+  - Sticky Control Panel embed and button row (`cp_start`, `cp_stop`, `cp_restart`, `cp_status`).
+  - Interactive handlers calling `MinecraftService` lifecycle methods with ephemeral feedback.
+- Created `src/discord/commands/`:
+  - `types.ts`: `CommandModule` interface.
+  - `control.commands.ts`: `/start`, `/stop`, `/restart`, `/kill`, `/control`.
+  - `info.commands.ts`: `/status`, `/ip`, `/version`, `/seed`, `/stats`.
+  - `backup.commands.ts`: `/backup`, `/backup_list`, `/backup_download`.
+  - `admin.commands.ts`: `/cmd`, `/sync`, `/reload_config`, `/whitelist_add`, `/set_ip`.
+  - `link.commands.ts`: `/link`, `/verify`, `/unlink`, `/unlink_admin`, `/linked`.
+  - `mods.commands.ts`: `/mod_search`, `/update`.
+  - `settings.commands.ts`: `/settings` (view, ram, backup_time, restart_time).
+  - `setup.commands.ts`: `/setup` (channels, install).
+  - `help.commands.ts`: dynamic `/help` filtered by role permissions.
+- Created `src/discord/client.ts`:
+  - `DiscordBot` orchestrator registering commands, interaction router, debug channel error reporting, and presence status updater loop (Online / Starting / Offline / Crashed).
+- Created `tests/unit/discord.test.ts`:
+  - 10 unit tests verifying permission checks, control panel embed and button actions, slash command delegation, /link and /verify workflow, and settings mutation.
+
+## Architectural decisions
+- Zero business logic in Discord commands: all operations delegate to `MinecraftService`, `RconService`, `BackupService`, `LinkService`, or `ConfigService`.
+- Discord interactions are safely handled with `deferReply` and error boundaries reporting stack traces to `#bot-debug`.
+- Buttons and slash commands share the same backend services and permission checks.
+
+## Agent consultations
+- **Matevz Koren**: Advised on Discord.js v14 action rows, ephemeral response lifecycle, and collection cache mappings.
+- **Tester**: Verified unit test suite with mock Discord interaction objects, validating command delegation without live Discord network connections.
+
+## Tests performed
+- `npm run typecheck` (`tsc --noEmit`): 0 errors.
+- `npm test` (`vitest run`): 58/58 tests passed across 6 test files.
+- `npm run build`: Clean `dist/` compilation.
+
+## Test results
+- Channel restriction checks: Verified.
+- Hierarchical role permissions: Verified.
+- Control panel embed and buttons: Verified.
+- Server lifecycle commands (/start, /stop, /restart, /kill): Verified.
+- Info commands (/status, /ip, /version): Verified.
+- Backup commands (/backup, /backup_list): Verified.
+- Link & verify flow: Verified.
+- Settings subcommands: Verified.
+
+## Problems encountered
+- Discord.js `GuildMember` type check failed on plain mock objects during unit testing.
+- `MinecraftService` constructor parameter order mismatched test fixture call.
+
+## How problems were resolved
+- Updated `PermissionManager` to check permission methods directly rather than relying on `instanceof GuildMember`.
+- Fixed argument order in `MinecraftService` instantiation and added convenience methods `isRunning()` and `kill()`.
+
+## Compatibility notes
+- All slash command names, arguments, and permission levels match the Python implementation.
+- Embed formatting, button custom IDs (`cp_start`, `cp_stop`, `cp_restart`, `cp_status`), and error messages are fully backward-compatible.
+
+## Documentation updated
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+- Updated `Migration-to-node.md`.
+
+## Remaining Work
+- Proceed to Phase 8: Ghost/Simulation Mode verification.
+
+## Exit criteria
+- [x] Discord client and lifecycle implemented
+- [x] Slash commands registered and handled modularly
+- [x] Permissions and command channel checks verified
+- [x] Control Panel interactive buttons verified
+- [x] Commands delegate to backend services without embedded business logic
+- [x] Unit tests passing with mocked Discord layer

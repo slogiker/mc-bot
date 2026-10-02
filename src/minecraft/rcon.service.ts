@@ -6,7 +6,14 @@ export interface RconResult {
   response: string;
 }
 
-export class RconService {
+export interface IRconService {
+  execute(command: string): Promise<RconResult>;
+  sendCommand(command: string): Promise<{ success: boolean; response: string; error?: string }>;
+  isConnected(): Promise<boolean>;
+  disconnect(): Promise<void>;
+}
+
+export class RconService implements IRconService {
   private client: Rcon | null = null;
   private connecting = false;
 
@@ -68,6 +75,15 @@ export class RconService {
         return { success: false, response: `RCON Error: ${retryErr.message}` };
       }
     }
+  }
+
+  async sendCommand(command: string): Promise<{ success: boolean; response: string; error?: string }> {
+    const res = await this.execute(command);
+    return {
+      success: res.success,
+      response: res.response,
+      error: res.success ? undefined : res.response
+    };
   }
 
   async isConnected(): Promise<boolean> {

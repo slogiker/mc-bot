@@ -116,6 +116,19 @@ export class VersionService {
       .filter((v) => v.type === "release")
       .map((v) => v.id);
   }
+
+  async getDownloadUrl(platform: string, version: string): Promise<string | null> {
+    if (platform === "paper") {
+      return `https://fill.papermc.io/v3/projects/paper/versions/${version}/builds/latest/downloads/paper-${version}-latest.jar`;
+    }
+    if (platform === "vanilla") {
+      return `https://serverjars.com/api/fetchJar/vanilla/${version}`;
+    }
+    if (platform === "fabric") {
+      return `https://meta.fabricmc.net/v2/versions/loader/${version}/0.15.11/1.0.1/server/jar`;
+    }
+    return null;
+  }
 }
 
 export const versionService = new VersionService();

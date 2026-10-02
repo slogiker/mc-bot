@@ -137,4 +137,14 @@ export class PlayitService {
       throw new Error(`Failed to execute 'playit claim generate': ${err.message}`);
     }
   }
+
+  async getTunnelAddress(): Promise<{ ip: string; port: number } | null> {
+    const status = await this.fetchAddress();
+    if (!status.address) return null;
+    const parts = status.address.split(":");
+    return {
+      ip: parts[0] || status.address,
+      port: parts[1] ? parseInt(parts[1], 10) : 25565
+    };
+  }
 }

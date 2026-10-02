@@ -869,6 +869,15 @@ Test command behavior and service integration.
 
 Where Discord API interaction cannot be tested directly, mock the Discord layer.
 
+### Exit criteria
+
+- [x] Discord client and lifecycle implemented
+- [x] Slash commands registered and handled modularly
+- [x] Permissions and command channel checks verified
+- [x] Control Panel interactive buttons verified
+- [x] Commands delegate to backend services without embedded business logic
+- [x] Unit tests passing with mocked Discord layer
+
 ---
 
 # PHASE 8 — Ghost/Simulation Mode
