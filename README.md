@@ -106,6 +106,9 @@ Follow the interactive prompts to configure your channels, roles, and Minecraft 
 | `JAVA_VERSION` | No | `21` | Base Java JRE version to install in container (`8`, `17`, `21`) |
 | `BACKUP_RSYNC_DEST` | No | - | Optional remote SSH destination for NAS backups (e.g. `user@nas:/backups`) |
 | `BACKUP_SSH_KEY` | No | - | Path to SSH private key for remote NAS rsync shipping |
+| `ENABLE_ADMIN_API` | No | `false` | Enable embedded HTTP REST API for web dashboard and automation |
+| `API_PORT` | No | `3000` | Port for the Admin REST API |
+| `ADMIN_API_KEY` | No | - | Secret Bearer token for authenticating Admin REST API requests |
 
 ### Persistent File Volumes
 
@@ -126,16 +129,35 @@ Follow the interactive prompts to configure your channels, roles, and Minecraft 
 | `/kill` | MC Admin | Forcefully terminate the Minecraft server process |
 | `/control` | MC Admin | Spawn the persistent interactive control panel |
 | `/status` | MC Player | Display current server status, memory usage, and player count |
+| `/stats [player]` | Everyone | Display detailed player statistics (playtime, deaths, kills, mined blocks) |
+| `/mods` | Everyone | List installed mod or plugin JAR files in `mods/` or `plugins/` |
 | `/cmd <command>` | Owner / Admin | Send a console command to the server via RCON |
-| `/backup create` | MC Admin | Create an immediate snapshot of the Minecraft server |
-| `/backup list` | MC Admin | List all available local backups |
+| `/backup` | MC Admin | Create an immediate snapshot of the Minecraft server |
+| `/backup_list` | MC Admin | List all available local backups |
+| `/backup_download` | MC Admin | Download a backup archive directly through Discord |
 | `/link <username>` | Everyone | Link your Minecraft username to your Discord account |
 | `/verify <code>` | Everyone | Complete the 6-character challenge code to authenticate |
 | `/unlink` | Everyone | Unlink your Minecraft username from your Discord account |
-| `/mod search <query>` | MC Admin | Search Modrinth for mods and plugins compatible with your version |
+| `/mod_search <query>` | MC Admin | Search Modrinth for mods and plugins compatible with your version |
 | `/settings` | MC Admin | View or adjust runtime settings (RAM, restart times, retention) |
 | `/setup` | MC Admin | Interactive guided setup wizard for initial server deployment |
 | `/help` | Everyone | Display detailed help and available command list |
+
+---
+
+## 🌐 Admin REST API (Web Dashboard Foundation)
+
+MC-Bot includes an embedded, zero-dependency HTTP REST API designed to power admin web dashboards and automated management scripts:
+
+- **Authentication**: Set `ADMIN_API_KEY` in `.env` and pass `Authorization: Bearer <key>` or `x-api-key: <key>`.
+- **Endpoints**:
+  - `GET /api/status`: Real-time server state, allocated RAM, active players, and uptime.
+  - `POST /api/server/:action`: Trigger `start`, `stop`, `restart`, or `kill`.
+  - `GET /api/players/:username/stats`: Retrieve playtime hours, deaths, mob kills, and blocks mined.
+  - `GET /api/backups`: Retrieve archive listings.
+  - `POST /api/backups`: Trigger an immediate snapshot.
+  - `GET /api/links`: List all linked Discord to Minecraft accounts.
+  - `POST /api/rcon`: Execute console commands remotely via JSON body `{ "command": "..." }`.
 
 ---
 

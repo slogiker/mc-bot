@@ -32,6 +32,7 @@ import { ModrinthService } from "../integrations/modrinth.service";
 import { PlayitService } from "../integrations/playit.service";
 import { InstallerService } from "../integrations/installer.service";
 import { VersionService } from "../integrations/version.service";
+import { PlayerStatsService } from "../minecraft/stats.service";
 
 export interface DiscordBotServices {
   configService: IConfigService;
@@ -45,6 +46,7 @@ export interface DiscordBotServices {
   playitService?: PlayitService;
   installerService?: InstallerService;
   versionService?: VersionService;
+  playerStatsService?: PlayerStatsService;
 }
 
 export class DiscordBot implements ICollisionNotifier {
@@ -92,7 +94,9 @@ export class DiscordBot implements ICollisionNotifier {
         this.services.minecraftService,
         this.services.rconService,
         this.services.configService,
-        this.services.playitService
+        this.services.playitService,
+        this.services.playerStatsService,
+        this.services.linkService
       ),
       ...createBackupCommands(this.services.backupService),
       ...createAdminCommands(

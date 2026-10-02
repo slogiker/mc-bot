@@ -18,11 +18,16 @@ import { PlayitService } from "./integrations/playit.service";
 import { InstallerService } from "./integrations/installer.service";
 import { VersionService } from "./integrations/version.service";
 import { DiscordBot } from "./discord/client";
+import { PlayerStatsService } from "./minecraft/stats.service";
+import { DatapackService } from "./minecraft/datapack.service";
+import { AdminApiServer } from "./api/server";
 
 export interface ApplicationOptions {
   simulationMode?: boolean;
   projectRoot?: string;
   skipDiscord?: boolean;
+  enableAdminApi?: boolean;
+  adminApiPort?: number;
 }
 
 export class Application implements AppLifecycle {
@@ -43,6 +48,9 @@ export class Application implements AppLifecycle {
   public playitService!: PlayitService;
   public installerService!: InstallerService;
   public versionService!: VersionService;
+  public playerStatsService!: PlayerStatsService;
+  public datapackService!: DatapackService;
+  public adminApi?: AdminApiServer;
   public discordBot?: DiscordBot;
 
   constructor(private readonly options: ApplicationOptions = {}) {
@@ -140,7 +148,47 @@ export class Application implements AppLifecycle {
     this.installerService = new InstallerService(this.configService, projectRoot);
     this.versionService = new VersionService();
 
-    // 8. Discord Presentation Layer
+    // 8. Player Telemetry & Datapack Services
+    this.playerStatsService = new PlayerStatsService(
+      this.configService,
+      this.rconService,
+      this.mojangService,
+      this.linkService,
+      projectRoot
+    );
+
+    this.datapackService = new DatapackService(this.configService, projectRoot);
+    await this.datapackService.ensureDatapackInstalled();
+
+    // 9. Admin REST API Server (Web Dashboard Foundation)
+    const shouldStartApi =
+      this.options.enableAdminApi ??
+      (process.env.ENABLE_ADMIN_API === "true" || Boolean(process.env.ADMIN_API_KEY));
+
+    if (shouldStartApi) {
+      this.adminApi = new AdminApiServer(
+        {
+          minecraftService: this.minecraftService,
+          configService: this.configService,
+          backupService: this.backupService,
+          linkService: this.linkService,
+          playerStatsService: this.playerStatsService,
+          rconService: this.rconService,
+          playitService: this.playitService
+        },
+        {
+          port: this.options.adminApiPort
+        }
+      );
+      await this.adminApi.start();
+      this.registerShutdownHook(async () => {
+        if (this.adminApi) {
+          await this.adminApi.stop();
+        }
+      });
+    }
+
+    // 10. Discord Presentation Layer
     const botToken = env.botToken || process.env.DISCORD_TOKEN;
     if (!this.options.skipDiscord && botToken) {
       this.discordBot = new DiscordBot({
@@ -154,7 +202,8 @@ export class Application implements AppLifecycle {
         modrinthService: this.modrinthService,
         playitService: this.playitService,
         installerService: this.installerService,
-        versionService: this.versionService
+        versionService: this.versionService,
+        playerStatsService: this.playerStatsService
       });
 
       this.registerShutdownHook(async () => {

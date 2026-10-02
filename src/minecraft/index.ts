@@ -5,3 +5,5 @@ export * from "./state";
 export * from "./rcon.service";
 export * from "./log-dispatcher";
 export * from "./minecraft.service";
+export * from "./stats.service";
+export * from "./datapack.service";

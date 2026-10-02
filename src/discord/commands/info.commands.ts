@@ -6,12 +6,16 @@ import { MinecraftService } from "../../minecraft/minecraft.service";
 import { IRconService } from "../../minecraft/rcon.service";
 import { IConfigService } from "../../config";
 import { PlayitService } from "../../integrations/playit.service";
+import { PlayerStatsService } from "../../minecraft/stats.service";
+import { LinkService } from "../../security/link.service";
 
 export function createInfoCommands(
   minecraftService: MinecraftService,
   rconService: IRconService,
   configService: IConfigService,
-  playitService?: PlayitService
+  playitService?: PlayitService,
+  playerStatsService?: PlayerStatsService,
+  linkService?: LinkService
 ): CommandModule[] {
   const statusCmd: CommandModule = {
     data: new SlashCommandBuilder()
@@ -132,10 +136,54 @@ export function createInfoCommands(
   const statsCmd: CommandModule = {
     data: new SlashCommandBuilder()
       .setName("stats")
-      .setDescription("Display player or server statistics"),
+      .setDescription("Display player or server statistics")
+      .addStringOption((opt) =>
+        opt.setName("player").setDescription("Minecraft username to inspect").setRequired(false)
+      ),
     roleLevel: "anyone",
     async execute(interaction) {
       await interaction.deferReply();
+      let targetPlayer = interaction.options.getString("player");
+
+      // If no player specified, check if calling Discord user has a linked account
+      if (!targetPlayer && linkService) {
+        const link = await linkService.getLinkByDiscord(interaction.user.id);
+        if (link) {
+          targetPlayer = link.mc_username;
+        }
+      }
+
+      // If we have a target player and playerStatsService, display player statistics
+      if (targetPlayer && playerStatsService) {
+        const stats = await playerStatsService.getPlayerStats(targetPlayer);
+
+        const embed = new EmbedBuilder()
+          .setTitle(`📊 Player Statistics: ${stats.username}`)
+          .setColor(stats.isOnline ? 0x57f287 : 0x5865f2)
+          .setThumbnail(`https://mc-heads.net/avatar/${encodeURIComponent(stats.username)}/100`)
+          .addFields(
+            { name: "Status", value: stats.isOnline ? "🟢 Online" : "🔴 Offline", inline: true },
+            { name: "Playtime", value: `${stats.playTimeHours} hrs`, inline: true },
+            { name: "Deaths", value: `${stats.deaths}`, inline: true },
+            { name: "Mob Kills", value: `${stats.mobKills}`, inline: true },
+            { name: "Player Kills", value: `${stats.playerKills}`, inline: true },
+            { name: "Blocks Mined", value: `${stats.blocksMined.toLocaleString()}`, inline: true },
+            { name: "Damage", value: `${stats.damageDealt} dealt / ${stats.damageTaken} taken`, inline: true },
+            { name: "Jumps", value: `${stats.jumps.toLocaleString()}`, inline: true },
+            { name: "Player UUID", value: `\`${stats.uuid}\``, inline: false }
+          )
+          .setFooter({
+            text: stats.rawStatsFound
+              ? "Data retrieved from Minecraft world stats"
+              : "No session stats saved to disk yet for this player"
+          })
+          .setTimestamp();
+
+        await interaction.editReply({ embeds: [embed] });
+        return;
+      }
+
+      // Otherwise, display general server statistics
       const isOnline = await minecraftService.isRunning();
       let listOutput = "Server is offline";
       if (isOnline) {
@@ -143,13 +191,16 @@ export function createInfoCommands(
         if (res.success) listOutput = res.response;
       }
 
+      const botConfig = configService.getBotConfig();
       const embed = new EmbedBuilder()
         .setTitle("📊 Server Statistics")
-        .setColor(0x5865f2)
+        .setColor(isOnline ? 0x57f287 : 0xed4245)
         .addFields(
           { name: "Server State", value: isOnline ? "Online" : "Offline", inline: true },
+          { name: "Installed Version", value: botConfig.installed_version || "Not installed", inline: true },
           { name: "Active Players", value: listOutput, inline: false }
-        );
+        )
+        .setFooter({ text: "Tip: Use /stats <player> to view individual player statistics" });
 
       await interaction.editReply({ embeds: [embed] });
     }
