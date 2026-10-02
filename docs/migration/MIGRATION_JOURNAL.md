@@ -729,9 +729,6 @@ Migrate the entire Discord presentation layer using `discord.js` v14. Implement 
 - Updated `docs/migration/MIGRATION_JOURNAL.md`.
 - Updated `Migration-to-node.md`.
 
-## Remaining Work
-- Proceed to Phase 8: Ghost/Simulation Mode verification.
-
 ## Exit criteria
 - [x] Discord client and lifecycle implemented
 - [x] Slash commands registered and handled modularly
@@ -739,3 +736,74 @@ Migrate the entire Discord presentation layer using `discord.js` v14. Implement 
 - [x] Control Panel interactive buttons verified
 - [x] Commands delegate to backend services without embedded business logic
 - [x] Unit tests passing with mocked Discord layer
+
+---
+
+# Phase 8: Ghost/Simulation Mode
+
+## Date
+2026-10-02
+
+## Objective
+Fully verify Ghost/Simulation mode. Ensure that running with `--simulate` or `simulationMode: true` injects `MockServerManager` instead of `TmuxServerManager`, isolates state, prevents host file modifications, and allows harmless end-to-end execution of commands and lifecycle operations. Add regression tests specifically for this mode.
+
+## What was inspected
+- Python `--simulate` handling in `bot.py` and `src/server_mock.py`.
+- Disk write guards in `src/config.py` (`set_simulation_mode`).
+- Subprocess guards preventing real tmux/kill execution.
+
+## What was changed
+- Updated `src/app.ts`:
+  - `Application` constructor now accepts `ApplicationOptions` (`simulationMode`, `projectRoot`, `skipDiscord`).
+  - Detects `--simulate` command line argument or `SIMULATE=true` environment variable.
+  - Automatically activates simulation mode on `ConfigService`.
+  - Injects `MockServerManager` instead of `TmuxServerManager`.
+  - Cleanly registers reverse-order shutdown hooks for all managed services.
+- Created `tests/unit/simulation.test.ts`:
+  - 4 comprehensive unit tests verifying:
+    1. Ghost mode activation and `MockServerManager` injection.
+    2. Simulated server start, command dispatch, restart, and kill without host child processes.
+    3. Configuration isolation: disk files remain completely untouched during in-memory mutations.
+    4. Clean graceful shutdown without leaking intervals or resources.
+
+## Architectural decisions
+- Simulation mode is an intrinsic property of the application container: services receive injected abstractions without having to check flags individually.
+- `MockServerManager` maintains exact operational parity with `TmuxServerManager` (state tracking, start time, intentional stop).
+
+## Agent consultations
+- **Franc Vrbancic**: Verified simulation isolation strategy to guarantee zero side-effects on production worlds.
+- **Tester**: Designed isolated scratch directory test fixtures to ensure regression tests don't touch repository files.
+
+## Tests performed
+- `npm run typecheck` (`tsc --noEmit`): 0 errors.
+- `npm test` (`vitest run`): 62/62 tests passed across 7 test files.
+- `npm run build`: Clean `dist/` compilation.
+
+## Test results
+- MockServerManager activation: Verified.
+- Server lifecycle simulation: Verified.
+- File modification protection: Verified.
+- Clean application shutdown: Verified.
+
+## Problems encountered
+- None. `MockServerManager` and `ConfigService` simulation guards behaved as designed.
+
+## How problems were resolved
+- N/A.
+
+## Compatibility notes
+- CLI syntax (`node dist/index.js --simulate` or `npm run start -- --simulate`) matches Python (`python bot.py --simulate`).
+
+## Documentation updated
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+- Updated `Migration-to-node.md`.
+
+## Remaining Work
+- Proceed to Phase 9: Full Integration Testing.
+
+## Exit criteria
+- [x] Simulation mode CLI flag and options wired
+- [x] MockServerManager injected cleanly in simulation
+- [x] File modifications safely isolated and prevented
+- [x] Server lifecycle and commands verified in simulation
+- [x] Dedicated regression test suite passing

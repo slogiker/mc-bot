@@ -893,6 +893,14 @@ Ensure:
 
 Add regression tests specifically for this mode.
 
+### Exit criteria
+
+- [x] Simulation mode CLI flag and options wired
+- [x] MockServerManager injected cleanly in simulation
+- [x] File modifications safely isolated and prevented
+- [x] Server lifecycle and commands verified in simulation
+- [x] Dedicated regression test suite passing
+
 ---
 
 # PHASE 9 — Full Integration Testing
