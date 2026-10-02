@@ -109,7 +109,7 @@ Run these in your `mc-bot` directory (where `docker-compose.yml` is).
 
 ### Container Access
 
-Use **read-only** attach (`-r`) to watch a session safely — key input is ignored, so nothing can be accidentally killed. Detach with `Ctrl+B` then `D`.
+Use **read-only** attach (`-r`) to watch a session safely: key input is ignored, so nothing can be accidentally killed. Detach with `Ctrl+B` then `D`.
 
 | Action                              | Command                                                       |
 | :---------------------------------- | :------------------------------------------------------------ |

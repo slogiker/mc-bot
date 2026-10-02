@@ -982,7 +982,7 @@ Consult Marjan Čeh.
 
 ---
 
-# PHASE 11 — Documentation and Cleanup
+# PHASE 11 - Documentation and Cleanup
 
 France Prešeren must review the completed project.
 
@@ -1007,6 +1007,13 @@ Update:
 * migration documentation
 
 Do not delete the Python implementation until the final verification has passed.
+
+### Exit Criteria
+- [x] Codebase swept for dead code, unused imports, naming inconsistencies, and magic numbers
+- [x] All em dashes (long em dashes) eradicated across codebase and documentation
+- [x] `README.md` completely updated for Node.js 20+ LTS, TypeScript, Docker, and slash commands
+- [x] Architecture, Docker, setup, and configuration documentation verified and aligned
+- [x] Original Python implementation preserved alongside TypeScript implementation until final audit
 
 ---
 

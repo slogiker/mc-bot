@@ -1,160 +1,222 @@
-# 🎮 MC-Bot `v3.2.0`
+# 🎮 MC-Bot `v4.0.0`
 
-> **A Discord-powered Minecraft server manager that runs entirely inside Docker.**
+> **A robust, Discord-powered Minecraft server manager built on Node.js 20+ LTS and TypeScript, running inside Docker.**
 
-MC-Bot lets you and your friends manage a full Minecraft Java server from Discord — no SSH, no port forwarding, no technical knowledge required. Just clone, run the installer, and type `/setup` in Discord.
+MC-Bot allows communities and server administrators to run, monitor, and safeguard a Minecraft Java server directly from Discord. No manual SSH access, router port forwarding, or complicated server administration is required. Clone the repository, configure your environment, and use `/setup` in Discord to launch your world.
 
 ---
 
 ## ✨ Features
 
-### 🎛️ Full Server Control from Discord
-Start, stop, restart, and monitor your server with slash commands or interactive button panels. Includes a `/kill` command for emergency hard-stops if the server hangs.
+### 🎛️ Server Control & Sticky Control Panel
+- Start, stop, restart, and inspect status with interactive slash commands and button components.
+- Persistent, pinned Control Panel embed with real-time status buttons and auto-updating indicators.
+- Emergency `/kill` command to cleanly handle hung or unresponsive Java processes.
 
-### 🌐 Automatic Public Tunneling
-Integrated **Playit.gg** support exposes your server to the Internet without touching your router. The installer handles account creation — you just open one link and click "Claim".
+### 🌐 Automatic Public Tunneling with Playit.gg
+- Built-in Playit.gg agent exposes your Minecraft server to the public Internet without port forwarding.
+- Setup helper automatically requests claim codes: open the generated URL and click "Claim".
 
-### 📡 Live Log Streaming & Filtering
-Server console output is streamed live to Discord. The `/logs` command features interactive buttons to filter for Chat, Joins/Leaves, Errors, or Raw output.
+### 📡 Real-Time Console Streaming & Filtering
+- High-efficiency log dispatcher streaming Minecraft console lines to Discord in real-time.
+- Interactive log filtering: Chat, Joins/Leaves, Errors, or Raw console output.
 
-### 💾 Automated & Manual Backups
-Daily scheduled backups with configurable retention, plus on-demand backups via `/backup` with direct Discord file downloads and filename autocomplete.
+### 💾 High-Performance World Backups
+- World backups compressed with `tar` + `zstd -19` for maximum compression ratios and speed.
+- Decoupled retention model: 7-day local disk retention and optional 30-day remote NAS backup shipping via `rsync` over SSH.
+- On-demand backup creation via `/backup` and backup listing.
 
-### 🔐 Role-Based Permissions
-Full permission system — restrict commands by Discord role. Configure which roles can manage the server core, mods, or run console commands.
+### 🛡️ JoinGuard Anti-Impersonation & Player Linking
+- Dual-layer authentication for offline-mode ("cracked") servers to prevent player identity theft.
+- Verifies premium accounts via Mojang API (fail-closed).
+- Enforces one-time 6-character kick codes and Discord DM challenges with a 30-minute verification grace window and a 12-hour disconnect buffer.
 
-### 🟢 Smart Presence
-The bot's Discord status reflects the real server state: 🟢 Online (verified via RCON), 🌙 Starting/Stopping, 🔴 Offline. It proactively warns if RCON is unavailable.
+### 🧩 Dynamic Multi-Platform Installation
+- Dynamic version resolver supporting **Paper**, **Vanilla**, and **Fabric**.
+- Automatic mod/plugin folder provisioning and Paper Fill API v3 integration with automated fallback matrix.
+- Dynamic Java Runtime Environment (JRE 8, 16, 17, 21) selection based on Minecraft release.
 
-### 🧩 Multi-Platform Support
-Setup wizard supports **Paper**, **Vanilla**, and **Fabric** servers. It automatically detects the correct folders for mods/plugins and skips mod steps for Vanilla.
-
-### 📊 Player Statistics & Linking
-View playtime, deaths, and more via `/stats`. Features a **Player Linking** system to protect offline-mode servers from impersonation using Discord DM challenges.
+### 👻 Ghost / Simulation Mode
+- Test commands, Discord interactions, and workflows without touching production worlds or launching server processes (`--simulate`).
 
 ---
 
-## 🚀 Getting Started (From Absolute Zero)
+## 📋 Prerequisites
 
-This section walks you through every step from nothing to a running server.
+- **Docker & Docker Compose:** Docker 24+ and Docker Compose v2.20+ (or Docker Compose v5).
+- **Node.js:** Node.js 20+ LTS (if running natively without Docker).
+- **System Requirements:** Linux (Ubuntu/Debian recommended) or WSL2 on Windows. Minimum 4 GB RAM (8 GB recommended for modded servers), 10 GB disk space.
 
-### Step 1 — Create a Discord Application
-1. Go to [discord.com/developers/applications](https://discord.com/developers/applications).
-2. Click **"New Application"**, name it (e.g. `MC-Bot`), and click **"Create"**.
+---
 
-### Step 2 — Installation Settings
-1. Click **"Installation"** in the sidebar.
-2. Set **"Install Link"** to **None** and click **"Save Changes"**.
+## 🚀 Quick Start (Docker Deployment)
 
-### Step 3 — Configure the Bot
-1. Click **"Bot"** in the sidebar.
-2. Click **"Reset Token"** → copy and save it safely.
-3. Turn **OFF** the **"Public Bot"** toggle.
-4. Scroll down to **"Privileged Gateway Intents"** and turn **ON**:
-   - **Server Members Intent** (for permissions)
-   - **Message Content Intent** (for chat triggers/bridge)
-5. Click **"Save Changes"**.
+### 1. Create a Discord Bot
+1. Navigate to the [Discord Developer Portal](https://discord.com/developers/applications).
+2. Create a new Application (e.g. `MC-Bot`) and add a Bot.
+3. Enable **Privileged Gateway Intents**:
+   - **Server Members Intent**
+   - **Message Content Intent**
+4. Copy your Bot Token.
+5. In OAuth2 URL Generator, select scopes `bot` and `applications.commands`, assign permissions (e.g., `Administrator` or channel/role management), and invite the bot to your server.
 
-### Step 4 — Invite the Bot
-1. Click **"OAuth2"** → **"URL Generator"**.
-2. Check `bot` and `applications.commands`.
-3. Check `Administrator` (simplest) or select `Manage Roles`, `Manage Channels`, `Send Messages`, `Embed Links`, `Attach Files`.
-4. Copy the URL, open it in your browser, and authorize it for your server.
-
-### Step 5 — Prepare Your Machine
-- **Linux:** Fully supported (Ubuntu/Debian recommended).
-- **Windows (WSL2):** Configured but untested.
-- **Native Windows / macOS:** Unsupported/untested.
-- **RAM:** 4 GB+ recommended.
-- **Disk:** 5 GB+ free.
-
-### Step 6 — Install MC-Bot
-
-**Linux:**
+### 2. Clone and Configure
 ```bash
 git clone https://github.com/slogiker/mc-bot.git
 cd mc-bot
-chmod +x install/install.sh
-./install/install.sh
+
+# Copy template and configure your Discord bot token
+cp .env.example .env
+nano .env
 ```
 
-**Windows (WSL2):**
-Double-click `install/install.bat`. It will help you set up WSL2 and run the Linux installer inside an Ubuntu environment.
+### 3. Start the Container
+```bash
+# Build and launch using Docker Compose
+docker compose up -d --build
 
-### Step 7 — Run the Setup Wizard
-Once the bot is online, go to the new `#commands` channel and type:
+# View real-time logs
+docker compose logs -f
 ```
+
+### 4. Run the Discord Setup Wizard
+In your Discord server, type:
+```text
 /setup
 ```
-Follow the interactive steps to install your preferred Minecraft version.
+Follow the interactive prompts to configure your channels, roles, and Minecraft platform.
 
 ---
 
-## 📋 Commands at a Glance
+## ⚙️ Configuration Reference
 
-| Command | What it does |
-|---------|-------------|
-| `/start` | Start the Minecraft server |
-| `/stop` | Graceful shutdown via RCON |
-| `/kill` | Emergency hard-kill of the server process |
-| `/control` | Interactive control panel (buttons) |
-| `/status` | Show online/offline + player list |
-| `/logs` | View server console with interactive filters |
-| `/players` | List online players (with log-based fallback) |
-| `/mod_search` | Search and install mods/plugins from Modrinth |
-| `/backup` | Create or download world backups |
-| `/stats` | View player statistics and achievements |
+### Environment Variables (`.env`)
 
-For the complete list, see [`docs/commands.md`](docs/commands.md).
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `BOT_TOKEN` | Yes | - | Discord Bot token from the Developer Portal |
+| `RCON_PASSWORD` | No | `mc-bot-rcon` | Password for local RCON communication |
+| `RCON_HOST` | No | `127.0.0.1` | Local RCON bind IP (strictly localhost) |
+| `RCON_PORT` | No | `25575` | Local RCON port |
+| `ENABLE_PLAYIT` | No | `true` | Enable or disable the Playit.gg public tunnel agent |
+| `PLAYIT_SECRET_KEY` | No | - | Optional persistent Playit secret key |
+| `PUID` | No | `1000` | Host user ID for container file permissions |
+| `PGID` | No | `1000` | Host group ID for container file permissions |
+| `LOG_LEVEL` | No | `INFO` | Console log verbosity (`DEBUG`, `INFO`, `WARN`, `ERROR`) |
+| `JAVA_VERSION` | No | `21` | Base Java JRE version to install in container (`8`, `17`, `21`) |
+| `BACKUP_RSYNC_DEST` | No | - | Optional remote SSH destination for NAS backups (e.g. `user@nas:/backups`) |
+| `BACKUP_SSH_KEY` | No | - | Path to SSH private key for remote NAS rsync shipping |
 
----
+### Persistent File Volumes
 
-## 🏗️ Architecture
-
-Everything runs in **one Docker container**. The bot communicates with the Minecraft server via **RCON** (localhost only) and controls the process via **tmux**. Logs are streamed via a high-performance `tail -F` fan-out system.
-
----
-
-## ❓ FAQ
-
-**Q: Which versions are supported?**
-A: All Java Edition versions. The setup wizard fetches the latest versions for Paper, Vanilla, and Fabric dynamically.
-
-**Q: How do I add mods?**
-A: Use `/mod_search` to find mods on Modrinth and install them with one click. For Fabric/Forge, put `.jar` files in `mc-server/mods/`. For Paper, use `mc-server/plugins/`.
-
-**Q: What if RCON goes down?**
-A: The bot uses a log-based fallback to track players and offers a `/kill` command to forcefully stop the server if it hangs.
-
-**Q: Where is my data?**
-A: Your world lives in `mc-server/`, config in `data/`, and backups in `backups/`. All are persisted via Docker volumes.
+- `./mc-server/`: Minecraft world files, server JAR, logs, and configuration.
+- `./data/`: Bot state, user settings, link registries, and local database files.
+- `./backups/`: Local compressed world backups (`.tar.zst`).
+- `./logs/`: Container and bot diagnostic logs.
 
 ---
 
-## 🧪 Testing
+## 📋 Slash Commands Cheatsheet
+
+| Command | Permission | Description |
+| :--- | :--- | :--- |
+| `/start` | MC Admin | Start the Minecraft server process |
+| `/stop` | MC Admin | Gracefully stop the Minecraft server via RCON |
+| `/restart` | MC Admin | Gracefully restart the Minecraft server |
+| `/kill` | MC Admin | Forcefully terminate the Minecraft server process |
+| `/control` | MC Admin | Spawn the persistent interactive control panel |
+| `/status` | MC Player | Display current server status, memory usage, and player count |
+| `/cmd <command>` | Owner / Admin | Send a console command to the server via RCON |
+| `/backup create` | MC Admin | Create an immediate snapshot of the Minecraft server |
+| `/backup list` | MC Admin | List all available local backups |
+| `/link <username>` | Everyone | Link your Minecraft username to your Discord account |
+| `/verify <code>` | Everyone | Complete the 6-character challenge code to authenticate |
+| `/unlink` | Everyone | Unlink your Minecraft username from your Discord account |
+| `/mod search <query>` | MC Admin | Search Modrinth for mods and plugins compatible with your version |
+| `/settings` | MC Admin | View or adjust runtime settings (RAM, restart times, retention) |
+| `/setup` | MC Admin | Interactive guided setup wizard for initial server deployment |
+| `/help` | Everyone | Display detailed help and available command list |
+
+---
+
+## 🛠️ Development & Native Workflows
+
+For local development without Docker:
 
 ```bash
-make test  # Runs 48+ unit tests in Docker
+# Install dependencies
+npm install
+
+# Run TypeScript compilation in check mode
+npm run typecheck
+
+# Run the complete test suite (unit and integration)
+npm test
+
+# Run tests in watch mode
+npm run test:watch
+
+# Build production bundle to dist/
+npm run build
+
+# Start the application locally
+npm start
+
+# Run in Ghost/Simulation mode (no file mutations, mocked server)
+npm start -- --simulate
+```
+
+### Development with Docker
+
+```bash
+# Rebuild and start production container
+make up
+
+# Rebuild only
+make build
+
+# View logs
+make logs
+
+# Stop container
+make down
+
+# Clean all containers, images, and volumes
+make clean
 ```
 
 ---
 
-## 📚 Documentation
+## 🏗️ Architecture Overview
 
-| Document | Description |
-|----------|-------------|
-| [`docs/information.md`](docs/information.md) | Full technical reference and architecture |
-| [`docs/version_history.md`](docs/version_history.md) | Detailed changelog and version history |
-| [`docs/commands.md`](docs/commands.md) | Complete command cheatsheet with permissions |
+```
+                      +-------------------+
+                      |   Discord API     |
+                      +---------+---------+
+                                |
+                   [discord.js Presentation Layer]
+                                |
+    +---------------------------+---------------------------+
+    |                           |                           |
+[MinecraftService]        [BackupService]          [Security / JoinGuard]
+    |                           |                           |
+    |-- TmuxServerManager       |-- Tar + Zstd -19          |-- LinkService
+    |-- LogDispatcher (tail -F) |-- 7-day Local             |-- Challenge Window
+    |-- RconService             |-- 30-day NAS Rsync        |-- Mojang Premium API
+    |                                                       |
+    +---------------------------+---------------------------+
+                                |
+                     [ConfigService / Zod]
+                                |
+                Atomic Temp-Rename Persistence
+            (data/bot_config.json, user_config.json)
+```
 
----
-
-## 🤝 Contributing & Ideas
-
-Open an issue for ideas, submit a PR for fixes. Any help is appreciated! We use standard Python formatting.
+For complete technical specifications, see [`docs/migration/ARCHITECTURE.md`](docs/migration/ARCHITECTURE.md) and the feature parity comparison in [`docs/migration/FEATURE_MATRIX.md`](docs/migration/FEATURE_MATRIX.md).
 
 ---
 
 ## 📄 License
 
-[MIT](LICENSE) — Made by slogiker.
+Distributed under the [MIT License](LICENSE).
+Author: slogiker (Daniel Plibersek).

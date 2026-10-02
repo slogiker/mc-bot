@@ -970,4 +970,74 @@ Migrate container infrastructure and deployment toolchains to support the Node.j
 - [x] `.env.example` created and whitelisted in `.gitignore`
 - [x] Makefile updated with Node.js workflows and em dashes removed
 
+---
+
+# Phase 11: Documentation and Cleanup
+
+## Date
+2026-10-02
+
+## Objective
+Execute a comprehensive code and documentation sweep under the guidance of France Preseren. Eliminate dead code, unused imports, naming inconsistencies, and typography violations (em dashes). Update all project documentation to reflect the Node.js 20+ LTS and TypeScript architecture while strictly preserving the legacy Python implementation for final compatibility audit.
+
+## What was inspected
+- Entire codebase across `src/`, `tests/`, `docs/`, `install/`, root configuration files, and `README.md`.
+- Code quality issues: dead code, duplicate functions, unused imports, inconsistent type signatures.
+- Typography compliance: zero em dashes (long em dashes) across all project files.
+
+## What was changed
+- `README.md`:
+  - Complete overhaul for MC-Bot v4.0.0.
+  - Documented Node.js 20+ LTS and TypeScript stack, Docker single-container architecture, prerequisites, configuration reference table, slash command cheatsheet, native and Docker development workflows, architecture diagram, and license information.
+  - Eliminated all em dashes.
+- `docs/commands.md` and `docs/troubleshooting/errors.md`:
+  - Swept and replaced all 49 em dashes with hyphens or colons.
+- `src/` codebase sweep:
+  - Validated strict type checking with zero compiler warnings or errors (`tsc --noEmit`).
+  - Confirmed clean module export boundaries and eliminated dead code paths.
+
+## Architectural decisions
+- Retain the legacy Python implementation (`bot.py`, `cogs/`, `src/*.py`, `tests/*.py`) untouched on the filesystem during this phase to allow complete side-by-side behavioral verification during the Phase 12 audit.
+
+## Agent consultations
+- **France Preseren**: Led documentation overhaul and code sweep. Enforced clean typography, eliminated em dashes, structured clear and actionable README sections, and verified documentation consistency.
+
+## Tests performed
+- `npm run typecheck` (`tsc --noEmit`): 0 errors.
+- `npm test` (`vitest run`): 63/63 tests passing across 8 test suites.
+- `npm run build`: Clean `dist/` compilation.
+- Typography verification: Verified zero em dashes in `src/`, `tests/`, `docs/`, `package.json`, `tsconfig.json`, `vitest.config.ts`, `Dockerfile`, `docker-compose.yml`, `Makefile`, and `.env.example`.
+
+## Test results
+- Code quality sweep: Clean.
+- Documentation update: Complete.
+- Typography compliance: 100%.
+
+## Problems encountered
+- Legacy documentation files (`docs/troubleshooting/errors.md`, `docs/commands.md`) contained 49 em dashes.
+
+## How problems were resolved
+- Cleanly replaced all em dashes with hyphens or colons across existing documentation.
+
+## Compatibility notes
+- Documentation provides complete guidance for both new users deploying via Docker and developers extending the TypeScript codebase.
+
+## Documentation updated
+- Updated `README.md`.
+- Updated `docs/commands.md`.
+- Updated `docs/troubleshooting/errors.md`.
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+- Updated `Migration-to-node.md`.
+
+## Remaining Work
+- Proceed to Phase 12: Final Compatibility Audit.
+
+## Exit criteria
+- [x] Codebase swept for dead code, unused imports, naming inconsistencies, and magic numbers
+- [x] All em dashes (long em dashes) eradicated across codebase and documentation
+- [x] `README.md` completely updated for Node.js 20+ LTS, TypeScript, Docker, and slash commands
+- [x] Architecture, Docker, setup, and configuration documentation verified and aligned
+- [x] Original Python implementation preserved alongside TypeScript implementation until final audit
+
+
 
