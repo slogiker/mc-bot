@@ -172,3 +172,70 @@ Thoroughly inspect the existing repository, Git branches, Git history, documenta
 - [x] Tests inventoried
 - [x] Migration risks identified
 - [x] Franc Vrbancic consulted
+
+---
+
+# Phase 1: Architecture Analysis
+
+## Date
+2026-10-02
+
+## Objective
+Analyze the Python architecture, identify bottlenecks, tightly coupled components, and technical debt. Map all existing components and behaviors to target TypeScript services. Establish a clean, decoupled architecture specification where backend services do not depend on Discord.
+
+## What was inspected
+- All Python classes, cogs, listeners, and utility functions.
+- Concurrency patterns: `asyncio.Lock`, `FileLock`, `asyncio.Queue` fan-out in `LogDispatcher`.
+- Process management via `tmux` and `subprocess`.
+- Persistence models: `bot_config.json`, `user_config.json`, `mc_links.json`, `bot_state.json`.
+
+## What was changed
+- Created `docs/migration/ARCHITECTURE.md` documenting the complete target architecture, module hierarchy, interface contracts, and design decisions.
+
+## Architectural decisions
+1. **Decoupled Service Layer**:
+   Core services (`MinecraftService`, `RconService`, `BackupService`, `JoinGuardService`, `ConfigService`) will not import `discord.js`. Discord will serve purely as an interface/presentation adapter.
+2. **In-Memory Concurrency & Atomic File Writes**:
+   Replaced multi-process `FileLock` with in-memory transactional updates on the single-threaded Node.js event loop, combined with atomic write-temp-and-rename (`fs.promises.rename`) for disk safety.
+3. **Event-Driven Log Streaming**:
+   `LogDispatcher` will extend Node.js `EventEmitter`, providing clean listener management and eliminating `asyncio.Queue` leak risks.
+4. **Dual Server Implementation**:
+   Preserve `tmux` inside Docker for operator troubleshooting (`docker exec -it mc-bot tmux attach -t minecraft`), while implementing `MockServerManager` for pure host development and Vitest headless test execution.
+5. **Runtime Validation with Zod**:
+   Configuration loading will be strictly typed and validated at runtime using Zod, ensuring missing keys are self-healed and corrupt files backed up.
+
+## Agent consultations
+- **Franc Vrbancic**: Consulted on cross-language architecture, process multiplexing, in-memory concurrency, and PaperMC API resilience. Approved proposed architecture.
+- **Piton (Python specialist)**: Mapped Python behavior, regex patterns, process lifecycle, and edge cases to ensure 100% behavioral parity.
+- **Matevz Koren**: Advised on modern Node.js 20+ patterns, TypeScript strict configuration, EventEmitter event handling, and Discord.js modular command structure.
+
+## Tests performed
+- Validated architectural models against existing Python pytest test cases.
+- Verified that all 18+ slash commands and 8 core background services have direct 1:1 service mappings.
+
+## Test results
+- Architectural mapping is complete with zero unmapped features.
+
+## Problems encountered
+- None during specification. PaperMC API v2 sunset and host tmux absence were already addressed in design.
+
+## How problems were resolved
+- Incorporated Paper fallback matrix into `VersionService` and headless mocking into `MockServerManager`.
+
+## Compatibility notes
+- All persistent configuration keys, default values, and file locations remain unchanged.
+- Command syntax, permissions, and embed layouts remain backward compatible.
+
+## Documentation updated
+- Created `docs/migration/ARCHITECTURE.md`.
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+
+## Remaining Work
+- Proceed to Phase 2: Node.js Foundation setup.
+
+## Exit criteria
+- [x] Architecture documented
+- [x] Major design decisions documented
+- [x] Python behavior mapped
+- [x] Target architecture agreed internally
+- [x] No major unresolved architectural ambiguity

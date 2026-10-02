@@ -615,11 +615,11 @@ Consult:
 
 ### Exit criteria
 
-* Architecture documented
-* Major design decisions documented
-* Python behavior mapped
-* Target architecture agreed internally
-* No major unresolved architectural ambiguity
+- [x] Architecture documented
+- [x] Major design decisions documented
+- [x] Python behavior mapped
+- [x] Target architecture agreed internally
+- [x] No major unresolved architectural ambiguity
 
 ---
 
