@@ -1,0 +1,174 @@
+# Migration Journal: MC-Bot Python to Node.js + TypeScript
+
+This journal documents the migration of the MC-Bot project from Python to Node.js and TypeScript.
+
+---
+
+# Phase 0: Repository Reconnaissance
+
+## Date
+2026-10-02
+
+## Objective
+Thoroughly inspect the existing repository, Git branches, Git history, documentation, Python source code, tests, configuration schemas, Docker setup, and external integrations. Build a complete feature inventory, dependency mapping, and risk analysis without substantially modifying application code.
+
+## What was inspected
+- **Repository layout and Git history**:
+  - Source origin: `git@github.com:slogiker/mc-bot.git`
+  - Local repository: `/home/slogiker/Projects/mc-bot`
+  - Target workspace: `/home/slogiker/Projects/mc-bot-node`
+  - Branching: `nas-backup` is 2 commits ahead of `main` (`8e26d73`, `182490e`, `6f935e1`). Checked out dedicated migration branch `rewrite/node-typescript` tracking `nas-backup`.
+- **Documentation**:
+  - `README.md` (v3.2.0)
+  - `docs/information.md` (comprehensive canonical developer guide, architecture, bug logs, roadmap)
+  - `docs/commands.md` (all commands and permissions)
+  - `docs/developer_guide.md`, `docs/setup/installation.md`, `docs/implementations/`
+- **Configuration & Persistence**:
+  - `data/bot_config.json`: machine state (guild ID, channel IDs, owner ID, spawn coordinates, online players list, installed version/platform)
+  - `data/user_config.json`: user preferences (RAM allocation, backup/restart schedule, timezone, role permissions, triggers, custom IP)
+  - `data/mc_links.json`: Discord to Minecraft username linkage records with premium flags, verification timestamps, and disconnect timestamps
+  - Environment variables: `BOT_TOKEN`, `RCON_PASSWORD`, `PLAYIT_SECRET_KEY`, `ENABLE_PLAYIT`, `PUID`, `PGID`, `RCON_HOST`, `JAVA_VERSION`
+- **Core Python Source Modules**:
+  - `bot.py`: bot initialization, setup hooks, Discord event listeners, slash command syncing
+  - `src/config.py`: singleton configuration manager with FileLock and atomic update context managers
+  - `src/server_interface.py`: abstract base class for server managers
+  - `src/server_tmux.py`: tmux session management (`minecraft` session), start/stop/restart/emergency_stop, `bot_state.json` persistence
+  - `src/server_mock.py`: simulation/ghost mode server manager
+  - `src/rcon_manager.py`: persistent RCON connection with auto-reconnect
+  - `src/log_dispatcher.py`: singleton `tail -F` fan-out to subscriber queues
+  - `src/backup_manager.py`: tar + zstd -19 compression for custom and auto backups, local retention (7 days), NAS rsync shipping and retention (30 days)
+  - `src/join_guard.py`: security gatekeeper for offline-mode servers, UUID sessions, 6-character kick codes, /verify flow, grace periods
+  - `src/mojang.py`: Mojang API account verification with fail-closed behavior
+  - `src/mc_link_manager.py`: async CRUD for `mc_links.json` with file locking
+  - `src/version_fetcher.py`: dynamic version fetching from Paper, Vanilla, and Fabric APIs
+  - `src/jre_manager.py`: dynamic Java runtime detection and management
+  - `src/mc_installer.py`: server download, eula.txt writing, and server.properties generation
+  - `src/mod_updater.py`: Modrinth API search and plugin/mod installation
+  - `src/server_info_manager.py`: sticky server information embed in designated channel
+  - `src/utils.py`: helper utilities, RCON execution, permission decorators
+- **Discord Cogs (`cogs/`)**:
+  - `admin.py`: `/sync`, `/backup_now`, `/reload_config`, `/whitelist_add`
+  - `automation.py`: `/trigger_add`, `/trigger_remove`, `/trigger_list`, weekly MOTD
+  - `backup.py`: `/backup`, `/backup_list`, `/backup_download`, automated daily backup loop
+  - `console.py`: `/logs` (with interactive category buttons), `/cmd` (owner only with audit logging)
+  - `control_panel.py`: sticky Control Panel embed with Start, Stop, Restart, Status buttons
+  - `events.py`: `/event_create`, `/event_list`, `/event_delete`, reminder loop (24h, 1h)
+  - `healer.py`: self-healing loop for disk space, log rotation, and crash diagnosis
+  - `help.py`: dynamic, permission-filtered `/help`
+  - `info.py`: `/status`, `/version`, `/seed`, `/mods`, `/info`, `/set_spawn`
+  - `link.py`: `/link`, `/verify`, `/unlink`, `/unlink_admin`, `/linked` (with Slovenian i18n support)
+  - `management.py`: `/status`, `/control`, `/start`, `/stop`, `/restart`, `/kill`, `/bot_restart`, auto-restart loop
+  - `mods.py`: `/mods`, `/mod_search` (autocomplete up to 5 mods), `/update`
+  - `players.py`: `/players_manage` interactive GUI for kick, ban, pardon, whitelist, op/deop
+  - `player_tracker.py`: real-time log tracking for join/leave events
+  - `playit.py`: `/ip`, tunnel setup, claim, restart, caching
+  - `settings.py`: `/settings` interactive modal panel for RAM, schedules, timezone, permissions, `/set_ip`
+  - `setup.py`: `/setup` multi-step server installer wizard
+  - `stats.py`: `/stats` player statistics from NBT files
+  - `tasks.py`: background crash check loop and presence updater
+  - `_economy.py`: disabled economy module
+- **Testing & Infrastructure**:
+  - Pytest suite: 91 passing tests in virtual environment; 5 failed tests in `test_environment.py` are Docker-specific container assertions; 1 failed test in `test_version_fetcher.py` caused by PaperMC v2 API sunset.
+  - Docker: `Dockerfile` (Python 3.11 + Java + tmux + Playit), `docker-compose.yml` (production and dev profiles), non-root `bot` user.
+
+## Discovered Feature Inventory
+1. **Server Lifecycle Management**:
+   - Start, graceful stop (RCON `stop`), restart, emergency stop (`kill-session` via `/kill`).
+   - Duplicate process start prevention.
+   - Crash detection and auto-restart loop (configurable retries).
+   - Startup readiness synchronization by scanning logs for the "Done" string.
+   - State persistence via `bot_state.json` (`intentional_stop`, `start_time`).
+2. **Console & Log Streaming**:
+   - High performance log tailing (`tail -F mc-server/logs/latest.log`).
+   - Centralized fan-out dispatcher (`LogDispatcher`).
+   - Batched Discord channel streaming (0.5s intervals).
+   - Interactive `/logs` with categorized filters: All, Chat, Errors, Joins/Leaves.
+   - Owner-only `/cmd` with audit logging to debug channel.
+3. **Backup System**:
+   - Tar + zstandard (`.tar.zst` level 19) compression for world directory.
+   - Pre-backup RCON `save-off` and `save-all` with flush confirmation.
+   - Automated daily backups at configured time (`backup_time`).
+   - Decoupled retention policies: 7 days local retention (`backup_keep_days`), 30 days NAS retention.
+   - Remote shipping to NAS via `rsync` over SSH.
+   - Manual on-demand backups via `/backup [name]`.
+   - Direct Discord backup downloads via `/backup_download` with filename autocomplete.
+4. **Offline-Mode Security & JoinGuard**:
+   - Mojang API premium verification.
+   - Discord account linking (`/link`, `/unlink`, `/unlink_admin`, `/linked`).
+   - UUID-based session authentication with 6-character kick screen challenge code.
+   - Verification via Discord `/verify <code>`.
+   - 30-minute login grace window and 12-hour disconnect grace period.
+   - Connection collision detection and emergency DM notifications.
+   - Automatic bypass when server has `online-mode=true`.
+5. **Interactive UI & Control**:
+   - Sticky Control Panel embed with Start, Stop, Restart, Status buttons.
+   - Dynamic `/help` filtering commands according to user role permissions.
+   - Setup wizard (`/setup`) configuring platform (Paper/Vanilla/Fabric), version, RAM, seed, difficulty.
+   - Mod management: `/mods` viewer, `/mod_search` with autocomplete installing up to 5 mods, holistic `/update`.
+   - Player management: `/players_manage` GUI for ban, kick, whitelist, and op management.
+   - Server metrics: `/info` displaying CPU, RAM, disk, uptime, world seed, TPS.
+   - Settings panel: `/settings` with modals for RAM, schedule, timezone, and permissions.
+6. **Integrations**:
+   - Playit.gg tunneling: CLI management, tunnel preparation, address fetching with 2-hour TTL cache, `/ip` command.
+   - Dynamic Java runtime management (`JreManager`).
+   - Custom public IP or domain configuration (`/set_ip`).
+   - Weekly MOTD generation and regex chat triggers.
+
+## Dependency Mapping
+| Python Dependency | Target Node.js / TypeScript Package | Purpose |
+| :--- | :--- | :--- |
+| `discord.py` | `discord.js` | Discord bot framework, slash commands, UI components |
+| `aio-mc-rcon` | `rcon-client` | Minecraft RCON protocol communication over TCP |
+| `filelock` | In-memory mutex + atomic rename | Safe concurrent configuration updates |
+| `python-dotenv` | `dotenv` | Environment variable loading |
+| `aiohttp` / `requests` | Native Node.js `fetch` | HTTP API calls (Mojang, Modrinth, Playit) |
+| `psutil` | Native Node `os` / `process` | System metrics (CPU, RAM, uptime) |
+| `nbtlib` | `prismarine-nbt` | Reading player statistics and world `level.dat` seed |
+| `zstandard` / `tarfile` | Native `tar` + `zstd` CLI via `child_process` | World archive creation and zstd compression |
+| `pytz` | Modern `Intl` / native `Date` / `date-fns-tz` | Timezone conversion and scheduled task timing |
+| `pytest` | `vitest` | Unit and integration testing |
+| Custom dict validation | `zod` | Strict runtime schema validation for configs |
+
+## Architectural Decisions
+- Dedicated migration branch `rewrite/node-typescript` created.
+- Python source remains preserved alongside TypeScript during phased implementation.
+- `tmux` retained inside Docker for Minecraft process management to preserve host operator workflows (`docker exec -it mc-bot tmux attach -t minecraft`), but abstracted cleanly behind a `ServerInterface`.
+- Concurrency transitioned from Python `filelock` to Node single-threaded event loop + atomic write-and-rename pattern.
+- Core business services designed without any dependency on `discord.js` to ensure 100% headless testability.
+
+## Agent Consultations
+- **Franc Vrbancic (Lead Architectural Consultant)**:
+  - Reviewed reconnaissance findings.
+  - Advised maintaining `tmux` compatibility within Docker container while creating `MockServerManager` for pure host tests.
+  - Advised in-memory state with atomic rename (`fs.promises.rename`) for configuration files.
+  - Approved headless service architecture using Node `EventEmitter`.
+  - Analyzed PaperMC API sunset and recommended fallback version matrices with resilience.
+  - Validated all Phase 0 exit criteria and provided green light for Phase 1.
+
+## Problems Encountered
+1. PaperMC API v2 sunset on July 1, 2026: `https://api.papermc.io/v2/projects/paper` returns HTTP 410.
+2. Host machine lacks `tmux`: Local tests cannot run raw tmux commands directly on the host without containerization or mocking.
+
+## How Problems Were Resolved
+1. Noted PaperMC API sunset for Phase 6. In Node.js implementation, use resilient version manifests with fallback version lists and timeout guards.
+2. `MockServerManager` will be used for host-based development and Vitest unit testing, while `TmuxServerManager` will be targeted for Docker container execution.
+
+## Compatibility Notes
+- File formats for `bot_config.json`, `user_config.json`, and `mc_links.json` will be preserved 100% identically.
+- Environment variable names (`BOT_TOKEN`, `RCON_PASSWORD`, `PLAYIT_SECRET_KEY`, `ENABLE_PLAYIT`) will remain unchanged.
+- Backup archive naming and compression format (`custom_backup-<name>-<timestamp>.tar.zst` and `backup_auto_<timestamp>.tar.zst`) will remain identical.
+
+## Documentation Updated
+- Created `docs/migration/MIGRATION_JOURNAL.md` (this file).
+
+## Remaining Work
+- Proceed to Phase 1: Architecture Analysis & Specification (`docs/migration/ARCHITECTURE.md`).
+
+## Exit Criteria
+- [x] Repository understood
+- [x] Documentation inspected
+- [x] Feature inventory created
+- [x] Dependencies inventoried
+- [x] Tests inventoried
+- [x] Migration risks identified
+- [x] Franc Vrbancic consulted
