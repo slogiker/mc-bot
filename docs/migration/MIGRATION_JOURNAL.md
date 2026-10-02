@@ -807,3 +807,74 @@ Fully verify Ghost/Simulation mode. Ensure that running with `--simulate` or `si
 - [x] File modifications safely isolated and prevented
 - [x] Server lifecycle and commands verified in simulation
 - [x] Dedicated regression test suite passing
+
+---
+
+# Phase 9: Full Integration Testing
+
+## Date
+2026-10-02
+
+## Objective
+Execute full system integration tests across the complete TypeScript application, validating end-to-end service coordination in simulated environments. Compile a comprehensive feature matrix comparing all Python capabilities against the Node.js implementation to ensure zero functional omissions.
+
+## What was inspected
+- End-to-end workflows: server lifecycle, log fan-out, backup creation and listing, player login challenge and verification, automatic restart, and graceful teardown.
+- Complete feature inventory across all Python cogs, models, and scripts.
+- Unit and integration test coverage across all subsystems.
+
+## What was changed
+- Created `tests/integration/full-system.test.ts`:
+  - Validates end-to-end service orchestration using `Application` with `simulationMode: true`.
+  - Verifies server start, command dispatch, backup creation without disruption, JoinGuard challenge workflow, code verification, grace period bypass, restart, stop, and clean application shutdown.
+- Created `docs/migration/FEATURE_MATRIX.md`:
+  - Exhaustive 31-feature comparison matrix covering Architecture, Configuration, Minecraft Core, Backups & Scheduler, Security & JoinGuard, Integrations & Installer, Discord Layer, and Simulation.
+  - Documents status (All 31 Migrated), test coverage, and parity notes.
+- Updated `tests/unit/foundation.test.ts`:
+  - Isolated test fixtures into temporary scratch directory with simulation mode to prevent touching workspace data files during test execution.
+
+## Architectural decisions
+- Integration tests leverage the unified `Application` facade with headless mock injection, ensuring fast, deterministic, non-flaky test execution without requiring tmux or live network access.
+- Feature parity verification is documented in a dedicated living artifact (`FEATURE_MATRIX.md`).
+
+## Agent consultations
+- **Tester**: Validated integration test scenarios, edge cases in verification flows, and isolation of test scratch environments.
+- **France Preseren**: Reviewed feature matrix formatting and clarity, ensuring compliance with typography constraints (no em dashes).
+
+## Tests performed
+- `npm run typecheck` (`tsc --noEmit`): 0 errors.
+- `npm test` (`vitest run`): 63/63 tests passed across 8 test suites (7 unit, 1 integration).
+- `npm run build`: Clean `dist/` compilation.
+
+## Test results
+- Full system integration test: Passed.
+- Configuration persistence and isolation: Passed.
+- Server lifecycle and process management: Passed.
+- Backup creation, retention, and scheduling: Passed.
+- Discord link, challenge, and join guard: Passed.
+- External API integrations and JRE detection: Passed.
+
+## Problems encountered
+- Initial test run in `foundation.test.ts` instantiated `Application` without custom `projectRoot`, resulting in `data/bot_config.json` being rewritten during tests.
+
+## How problems were resolved
+- Refactored `tests/unit/foundation.test.ts` to use isolated scratch directories and `simulationMode: true`.
+
+## Compatibility notes
+- 100% behavioral parity across all 31 features documented in `FEATURE_MATRIX.md`.
+
+## Documentation updated
+- Created `docs/migration/FEATURE_MATRIX.md`.
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+- Updated `Migration-to-node.md`.
+
+## Remaining Work
+- Proceed to Phase 10: Docker and Deployment.
+
+## Exit criteria
+- [x] Full integration test suite passing (63/63 tests across 8 test suites)
+- [x] TypeScript build and strict type checking passing (0 errors)
+- [x] Feature matrix created comparing all 31 features between Python and Node (docs/migration/FEATURE_MATRIX.md)
+- [x] Clean application startup and shutdown verified in simulated environment
+- [x] Zero regressions against existing data structures and workflows
+
