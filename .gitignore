@@ -35,6 +35,12 @@ env/
 ENV/
 .venv
 
+# --- Node.js ---
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
 # --- Local Workspace & IDE ---
 .vscode/
 .idea/

@@ -667,7 +667,7 @@ with everything performed.
 
 ### Exit criteria
 
-The Node application builds, starts, stops and runs its test suite successfully.
+- [x] The Node application builds, starts, stops and runs its test suite successfully.
 
 ---
 

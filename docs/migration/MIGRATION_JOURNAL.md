@@ -239,3 +239,73 @@ Analyze the Python architecture, identify bottlenecks, tightly coupled component
 - [x] Python behavior mapped
 - [x] Target architecture agreed internally
 - [x] No major unresolved architectural ambiguity
+
+---
+
+# Phase 2: Node.js Foundation
+
+## Date
+2026-10-02
+
+## Objective
+Set up the Node.js and TypeScript project foundation, strict compiler options, testing framework, build scripts, core lifecycle management, and logging infrastructure. Verify build, startup, shutdown, and testing.
+
+## What was inspected
+- Node.js environment (v20.20.2 LTS, npm 11.14.1).
+- Python test suite compatibility when co-located in the same workspace.
+
+## What was changed
+- Initialized `package.json` with scripts (`build`, `start`, `dev`, `test`, `typecheck`).
+- Configured strict `tsconfig.json` targeting ES2022 with CommonJS modules.
+- Configured `vitest.config.ts` for automated test execution.
+- Added `node_modules/`, `coverage/`, and build artifacts to `.gitignore`.
+- Created core foundation modules:
+  - `src/core/types.ts`: lifecycle states (`AppState`), `AppLifecycle` interface, and `Result<T, E>` types.
+  - `src/core/logger.ts`: formatted structured logger with configurable log levels.
+  - `src/app.ts`: `Application` class managing lifecycle transitions and reverse-order shutdown hooks.
+  - `src/index.ts`: application entry point handling `SIGINT` and `SIGTERM` signals.
+- Created `tests/unit/foundation.test.ts` verifying application lifecycle and logging.
+
+## Architectural decisions
+- Target ES2022 output with CommonJS module system for maximum ecosystem compatibility across Minecraft and RCON packages without import extension friction.
+- Reverse-order shutdown hook execution ensures dependent services are terminated before their underlying infrastructure.
+- Zero impact on co-existing Python pytest test suite.
+
+## Agent consultations
+- **Matevz Koren**: Validated tsconfig strict flags, logger formatting, and Vitest configuration.
+- **Tester**: Verified unit test suite structure and error handling during shutdown sequences.
+
+## Tests performed
+- `npm run typecheck` (`tsc --noEmit`): Passed with zero type errors.
+- `npm run build` (`tsc`): Generated clean `dist/` directory.
+- `npm test` (`vitest run`): 4/4 unit tests passed.
+- `node -e ...`: Verified live application start and stop state transitions.
+- `pytest tests/test_config.py`: Verified Python test suite remains 100% operational (20/20 passed).
+
+## Test results
+- TypeScript compilation: OK.
+- Application startup and shutdown: OK.
+- Unit testing framework: OK.
+- Existing Python tests: OK.
+
+## Problems encountered
+- None. Co-existence of TypeScript and Python source files is completely clean.
+
+## How problems were resolved
+- Maintained strict `.gitignore` rules and isolated test runner includes.
+
+## Compatibility notes
+- Node.js runtime requires Node 20+ LTS.
+
+## Documentation updated
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+
+## Remaining Work
+- Proceed to Phase 3: Configuration and Persistent Data.
+
+## Exit criteria
+- [x] TypeScript compilation verified
+- [x] Application startup verified
+- [x] Application shutdown verified
+- [x] Test framework verified
+- [x] Co-existence with Python verified
