@@ -55,6 +55,11 @@ send_discord_notice() {
     fi
 
     echo -e "${BLUE}${ICON_INFO} Sending Discord notification...${NC}"
+
+    # Try Node.js CLI first (Node v4.0+), then fallback to Python3 (legacy v3.x)
+    if docker exec -e NOTICE_MSG="$message" "$container_name" node dist/cli.js --notify "🔔 **System Notice:** $message" &>/dev/null; then
+        return 0
+    fi
     
     # Use docker exec to run a small python snippet inside the container
     # We pass the message via an environment variable to avoid shell escaping issues
@@ -127,10 +132,12 @@ graceful_stop_minecraft() {
         fi
         
         # 1. Warn players
+        docker exec "$container_name" node dist/cli.js --rcon "say ⚠️ Server is restarting for maintenance/updates in 5 seconds..." &>/dev/null || \
         docker exec "$container_name" python3 -c "import asyncio; from src.utils import rcon_cmd; asyncio.run(rcon_cmd('say ⚠️ Server is restarting for maintenance/updates in 5 seconds...'))" &>/dev/null || true
         sleep 5
         
         # 2. Issue stop command
+        docker exec "$container_name" node dist/cli.js --rcon "stop" &>/dev/null || \
         docker exec "$container_name" python3 -c "import asyncio; from src.utils import rcon_cmd; asyncio.run(rcon_cmd('stop'))" &>/dev/null || true
         
         # 3. Wait for Java process to exit (max 60 seconds)
@@ -182,6 +189,7 @@ do_restart() {
     graceful_stop_minecraft
     
     # Set pending restart flag in bot_config.json
+    node -e "const fs = require('fs'); const fn='data/bot_config.json'; const d = fs.existsSync(fn) ? JSON.parse(fs.readFileSync(fn)) : {}; d['update_restart_pending']='restart'; fs.writeFileSync(fn, JSON.stringify(d, null, 2));" 2>/dev/null || \
     python3 -c "import json, os; fn='data/bot_config.json'; d=json.load(open(fn)) if os.path.exists(fn) else {}; d['update_restart_pending']='restart'; json.dump(d, open(fn, 'w'))" 2>/dev/null || true
     
     local cmd=$(get_compose_cmd)
@@ -206,6 +214,7 @@ do_update() {
     graceful_stop_minecraft
     
     # Set pending update flag in bot_config.json
+    node -e "const fs = require('fs'); const fn='data/bot_config.json'; const d = fs.existsSync(fn) ? JSON.parse(fs.readFileSync(fn)) : {}; d['update_restart_pending']='update'; fs.writeFileSync(fn, JSON.stringify(d, null, 2));" 2>/dev/null || \
     python3 -c "import json, os; fn='data/bot_config.json'; d=json.load(open(fn)) if os.path.exists(fn) else {}; d['update_restart_pending']='update'; json.dump(d, open(fn, 'w'))" 2>/dev/null || true
     
     echo -e "${BLUE}${ICON_GEAR} Updating MC-Bot...${NC}"
@@ -640,7 +649,7 @@ if [ -z "$SKIP_CONFIG" ]; then
 
     # Playit.gg
     echo -e "\n  ${ICON_LINK} ${BOLD}Playit.gg Tunneling${NC}"
-    echo -e "    ${DIM}Free public access — no port forwarding needed.${NC}"
+    echo -e "    ${DIM}Free public access - no port forwarding needed.${NC}"
 
     # CHECK FOR EXISTING KEY
     if [ -f "data/playit_secret.key" ]; then
@@ -887,7 +896,7 @@ else
         fi
 
     elif [ -s "data/playit_secret.key" ]; then
-        # Already have a key from .env or previous install — just start the agent
+        # Already have a key from .env or previous install - just start the agent
         echo -e "    Starting Playit agent with existing secret key..."
         SECRET_KEY=$(cat data/playit_secret.key)
         docker exec mc-bot tmux kill-session -t playit 2>/dev/null || true

@@ -1,30 +1,30 @@
-# mc-bot Makefile — shortcuts for testing & development
+# mc-bot Makefile: shortcuts for testing & development
 
-.PHONY: test test-verbose test-single build up down logs restart clean
+.PHONY: test test-python test-watch build up down logs restart clean
 
 # ──────────────────────────────────
-# Automated Testing (Docker)
+# Automated Testing
 # ──────────────────────────────────
 
-## Run all pytest tests inside Docker
+## Run Node.js Vitest test suite
 test:
+	npm test
+
+## Run TypeScript type check
+typecheck:
+	npm run typecheck
+
+## Run Vitest in watch mode
+test-watch:
+	npm run test:watch
+
+## Run legacy Python pytest tests inside Docker
+test-python:
 	docker compose -f tests/infra/docker-compose.test.yml up --build --abort-on-container-exit
 	docker compose -f tests/infra/docker-compose.test.yml down --rmi local --volumes
 
-## Verbose test output with full tracebacks
-test-verbose:
-	docker compose -f tests/infra/docker-compose.test.yml run --rm --build test-runner \
-		python -m pytest tests/ -v --tb=long -s
-	docker compose -f tests/infra/docker-compose.test.yml down --rmi local --volumes
-
-## Run a single test file (usage: make test-single FILE=tests/test_config.py)
-test-single:
-	docker compose -f tests/infra/docker-compose.test.yml run --rm --build test-runner \
-		python -m pytest $(FILE) -v --tb=short
-	docker compose -f tests/infra/docker-compose.test.yml down --rmi local --volumes
-
 # ──────────────────────────────────
-# Production (Development)
+# Production & Development Containers
 # ──────────────────────────────────
 
 ## Build the production Docker image

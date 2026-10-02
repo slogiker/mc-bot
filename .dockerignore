@@ -2,15 +2,20 @@
 .git/
 .gitignore
 
-# Python
+# Node & TypeScript
+node_modules/
+dist/
+coverage/
+
+# Python (legacy)
 **/__pycache__/
 **/*.py[cod]
 **/*$py.class
 **/*.so
 .Python
 **/*.egg-info/
-dist/
 build/
+.pytest_cache/
 
 # Environment
 .env
@@ -29,6 +34,9 @@ data/
 # Documentation
 *.md
 !README.md
+
+# Tests
+tests/scratch/
 
 # Installation scripts
 install/

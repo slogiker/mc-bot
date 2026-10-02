@@ -938,7 +938,7 @@ No feature should silently disappear.
 
 ---
 
-# PHASE 10 — Docker and Deployment
+# PHASE 10 - Docker and Deployment
 
 Only after the application works correctly should Docker be migrated.
 
@@ -969,6 +969,16 @@ docker compose up
 where the environment permits it.
 
 Consult Marjan Čeh.
+
+### Exit Criteria
+- [x] Multi-stage Dockerfile built on Node.js 20 LTS + Adoptium JRE + tmux + playit
+- [x] Docker build verified cleanly without errors (`docker build -t mc-bot:test .`)
+- [x] Docker compose configuration validated (`docker compose config`)
+- [x] Container startup, binary dependencies (tmux, java, playit, node), and clean exit verified
+- [x] Non-root user execution (`bot`) and security options (`no-new-privileges:true`) preserved
+- [x] Installer script (`install/install.sh`) updated to use Node.js CLI with Python fallback
+- [x] `.env.example` created and whitelisted in `.gitignore`
+- [x] Makefile updated with Node.js workflows and em dashes removed
 
 ---
 

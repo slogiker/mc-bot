@@ -878,3 +878,96 @@ Execute full system integration tests across the complete TypeScript application
 - [x] Clean application startup and shutdown verified in simulated environment
 - [x] Zero regressions against existing data structures and workflows
 
+---
+
+# Phase 10: Docker and Deployment
+
+## Date
+2026-10-02
+
+## Objective
+Migrate container infrastructure and deployment toolchains to support the Node.js 20 LTS + TypeScript runtime while preserving the single-container architecture, host tmux attachability, volume bindings, non-root user permissions, Adoptium Temurin JRE, Playit agent, and zero-downtime installer workflows.
+
+## What was inspected
+- `Dockerfile`: Previous single-stage Python 3.11 image with manual package installations.
+- `docker-compose.yml`: Service definitions, YAML anchors (`x-base`), volume mounts, healthchecks, DNS overrides, resource constraints (`mem_limit: 8g`).
+- `.dockerignore`: Exclusions for Git, Python caches, logs, and volume folders.
+- `Makefile`: Convenience development targets.
+- `install/install.sh`: Shell installer, background process management, RCON stopping, and Discord update notifications.
+
+## What was changed
+- `Dockerfile`:
+  - Implemented multi-stage build:
+    - Stage 1 (`builder`): Compiles TypeScript cleanly using `node:20-bookworm-slim` and `npm run build`.
+    - Stage 2 (`runner`): Strips build tooling, installs Node.js production dependencies (`npm ci --omit=dev`), Adoptium Temurin JRE 21, tmux, Playit agent, and zstd utilities.
+  - Non-root `bot` user (UID/GID 1000) execution maintained.
+  - Entrypoint updated to `CMD ["node", "dist/index.js"]`.
+- `docker-compose.yml`:
+  - Updated healthcheck test to `pgrep -f 'dist/index.js'`.
+  - Updated `env_file` with `path: .env, required: false` to allow graceful syntax validation when `.env` is absent during first install.
+  - Configured `mc-bot-dev` service with live `./dist:/app/dist:ro` volume mount.
+- `.dockerignore`:
+  - Added `node_modules/`, `dist/`, `coverage/`, and `tests/scratch/`.
+- `src/cli.ts`:
+  - Created standalone CLI utility to handle headless RCON dispatch (`--rcon <cmd>`) and Discord notifications (`--notify <msg>`).
+- `install/install.sh`:
+  - Updated `send_discord_notice` and `graceful_stop_minecraft` to use `node dist/cli.js` first, with graceful fallback to `python3`.
+  - Updated host pending-restart flag setting to use `node -e` with Python fallback.
+  - Removed all long em dashes from comments and echo messages.
+- `.env.example`:
+  - Created documented template covering all configuration keys and whitelisted in `.gitignore`.
+- `Makefile`:
+  - Replaced em dash in header, added `npm test`, `npm run typecheck`, and `test-python` targets.
+
+## Architectural decisions
+- Multi-stage build isolates compilation dependencies (TypeScript, devDependencies) from the runtime image, reducing attack surface and image bloat.
+- Runtime tools (tmux, zstd, Adoptium JRE, playit) are preserved inside the container to maintain exact compatibility with host operator workflows (`docker exec -it mc-bot tmux attach -t minecraft`).
+
+## Agent consultations
+- **Marjan Ceh**: Verified Dockerfile security posture (non-root `bot` user, `no-new-privileges:true`), multi-stage layer caching, healthcheck command, and `.env.example` completeness. Approved deployment architecture.
+
+## Tests performed
+- `docker build -t mc-bot:test .`: Completed successfully in 43.9 seconds.
+- `docker compose config`: Validated cleanly with zero schema errors.
+- Container verification (`docker run --rm mc-bot:test ...`):
+  - Node.js version verified: `v20.20.2`.
+  - Java JRE verified: `Temurin-21.0.12.1+1 LTS`.
+  - tmux verified: `tmux 3.3a`.
+  - Playit agent verified.
+  - Headless Node application start and clean shutdown inside container verified.
+
+## Test results
+- Docker multi-stage build: Passed.
+- Docker compose configuration validation: Passed.
+- Container runtime execution: Passed.
+- Application tests: 63/63 passing.
+
+## Problems encountered
+- None. Multi-stage build executed cleanly on Debian Bookworm base.
+
+## How problems were resolved
+- Whitelisted `.env.example` in `.gitignore` to prevent inadvertent omission.
+
+## Compatibility notes
+- Complete backward compatibility with existing docker-compose workflows (`docker compose up -d`, `make up`, `make restart`).
+- Zero changes required to external volume mounts (`./mc-server`, `./backups`, `./logs`, `./data`).
+
+## Documentation updated
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+- Updated `Migration-to-node.md`.
+- Created `.env.example`.
+
+## Remaining Work
+- Proceed to Phase 11: Documentation and Cleanup.
+
+## Exit criteria
+- [x] Multi-stage Dockerfile built on Node.js 20 LTS + Adoptium JRE + tmux + playit
+- [x] Docker build verified cleanly without errors (`docker build -t mc-bot:test .`)
+- [x] Docker compose configuration validated (`docker compose config`)
+- [x] Container startup, binary dependencies (tmux, java, playit, node), and clean exit verified
+- [x] Non-root user execution (`bot`) and security options (`no-new-privileges:true`) preserved
+- [x] Installer script (`install/install.sh`) updated to use Node.js CLI with Python fallback
+- [x] `.env.example` created and whitelisted in `.gitignore`
+- [x] Makefile updated with Node.js workflows and em dashes removed
+
+
