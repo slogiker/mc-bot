@@ -309,3 +309,82 @@ Set up the Node.js and TypeScript project foundation, strict compiler options, t
 - [x] Application shutdown verified
 - [x] Test framework verified
 - [x] Co-existence with Python verified
+
+---
+
+# Phase 3: Configuration and Persistent Data
+
+## Date
+2026-10-02
+
+## Objective
+Migrate the configuration system to TypeScript using Zod schemas for runtime validation, atomic file storage (write-temp-and-rename), self-repair for missing keys, automatic corruption recovery with timestamped `.bak` backups, legacy `config.json` migration, dynamic `server.properties` reading, and role permission resolution.
+
+## What was inspected
+- Python `src/config.py` methods: `load()`, `validate_user_config()`, `_migrate_old_config()`, `update_bot_config()`, `update_user_config()`, `resolve_role_permissions()`, `WORLD_FOLDER`, `ONLINE_MODE`, `WHITELIST_ENABLED`.
+- JSON data formats in `data/bot_config.json` and `data/user_config.json`.
+- Python pytest tests in `tests/test_config.py`.
+
+## What was changed
+- Created `src/config/schemas.ts`:
+  - `UserConfigSchema` with RAM validation, time format regexes, range limits, and min <= max RAM check.
+  - `BotConfigSchema` covering all machine-state attributes.
+  - `EnvConfigSchema` for strongly-typed environment variables.
+  - `DEFAULT_PERMISSIONS` dictionary matching Python defaults.
+  - Helper function `ramToMb()`.
+- Created `src/config/types.ts`:
+  - Inferred TypeScript types `UserConfig`, `BotConfig`, `EnvConfig`.
+  - Defined `IConfigService` interface.
+- Created `src/config/storage.ts`:
+  - `ConfigStorage<T>` class with atomic file writing (`temp file + rename`).
+  - Automatic backup creation (`.bak.<timestamp>`) on JSON parse failure or invalid schema.
+  - In-memory self-repair: merging defaults into partial configurations.
+- Created `src/config/config.service.ts`:
+  - Singleton and injectable `ConfigService` implementation.
+  - Async sequential queue ensuring race-condition-free updates without blocking event loop.
+  - Legacy `config.json` detection and automatic migration.
+  - Dynamic `server.properties` parser for world folder name, online mode, and whitelist status.
+  - Role permissions resolution mapping Discord role names to snowflake IDs.
+- Created `src/config/index.ts`:
+  - Re-exported singleton `configService` and types.
+- Created `tests/unit/config.test.ts`:
+  - Comprehensive unit test suite with 9 test cases covering all edge cases.
+
+## Architectural decisions
+- Eliminated cross-process `filelock` in favor of single-process sequential write queue combined with POSIX atomic rename.
+- Configuration schemas are strictly validated at runtime with Zod rather than custom handwritten regex loops.
+- `server.properties` parsing is encapsulated inside `ConfigService` and cached per read.
+
+## Agent consultations
+- **Franc Vrbancic**: Approved atomic write-and-rename strategy and self-healing schema defaults.
+- **Piton**: Confirmed exact behavioral parity with Python's `validate_user_config()` and `.bak` backup naming conventions.
+- **Matevz Koren**: Recommended Zod refinement for `minMb <= maxMb` validation and clean typing.
+- **Tester**: Verified test coverage including corrupted JSON recovery and legacy migration.
+
+## Tests performed
+- `npm run typecheck` (`tsc --noEmit`): 0 errors.
+- `npm test` (`vitest run`): 13/13 tests passed (9 config tests + 4 foundation tests).
+- `npm run build`: Compiled clean `dist/`.
+- `pytest tests/test_config.py`: Verified 20/20 Python tests still passing.
+
+## Test results
+- All configuration behaviors verified: valid loading, defaults creation, invalid value rejection, self-repair, corruption recovery, legacy migration, server.properties parsing, and role resolution.
+
+## Problems encountered
+- Initial generic constraint in `ConfigStorage` conflicted with Zod schema output type due to default values.
+
+## How problems were resolved
+- Updated schema generic parameter in `ConfigStorage` to `z.ZodType<T, any, any>` to allow flexible input parsing into validated output `T`.
+
+## Compatibility notes
+- 100% data compatibility with existing Python installations.
+- Existing `user_config.json` and `bot_config.json` files are consumed without modifications.
+
+## Documentation updated
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+
+## Remaining Work
+- Proceed to Phase 4: Minecraft Core service layer.
+
+## Exit criteria
+- [x] Existing configuration behavior is reproduced and verified

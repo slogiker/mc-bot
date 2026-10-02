@@ -715,7 +715,7 @@ Test:
 
 ### Exit criteria
 
-Existing configuration behavior is reproduced and verified.
+- [x] Existing configuration behavior is reproduced and verified.
 
 ---
 
