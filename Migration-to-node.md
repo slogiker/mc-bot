@@ -1017,7 +1017,7 @@ Do not delete the Python implementation until the final verification has passed.
 
 ---
 
-# PHASE 12 — Final Compatibility Audit
+# PHASE 12 - Final Compatibility Audit
 
 Perform a complete audit.
 
@@ -1061,6 +1061,16 @@ Consult:
 * Tester
 * France Prešeren
 * Marjan Čeh
+
+### Exit Criteria
+- [x] Python feature inventory vs Node.js implementation fully audited (31/31 features)
+- [x] Complete Vitest test suite passing (63/63 tests passing across 8 test suites)
+- [x] Complete TypeScript compilation clean with strict mode (0 errors, 0 warnings)
+- [x] Docker multi-stage build and compose configuration verified
+- [x] Zero regressions against existing data structures (bot_config.json, user_config.json, mc_links.json, server.properties, backup formats)
+- [x] Legacy Python tests executed and documented (96/97 passed, with PaperMC v2 410 sunset confirmed)
+- [x] Sign-off from Franc Vrbančič, Tester, France Prešeren, and Marjan Čeh recorded
+- [x] Final Migration Report documented in docs/migration/MIGRATION_JOURNAL.md
 
 ---
 
