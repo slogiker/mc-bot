@@ -1173,7 +1173,8 @@ Total Features Migrated: 31 / 31 (100%).
 - Containerization: Swapped single-stage Python runtime for an optimized multi-stage build (`node:20-bookworm-slim`), reducing image attack surface.
 
 ## Features intentionally removed
-- None. All 31 existing capabilities were fully preserved.
+- `/bot_restart` command: Node process managers (Docker restart policies, systemd) handle process restarts externally. Self-restart via Discord command is an anti-pattern in containerized deployments.
+- `/uptime` command: Functionality merged into `/status` which now includes uptime information.
 
 ## Dependencies removed
 - Python 3.11 runtime
@@ -1204,12 +1205,21 @@ Total Features Migrated: 31 / 31 (100%).
 - `server.properties`: Fully compatible dynamic parser. Correctly parses and updates key-value pairs without stripping comments.
 - Backups format: Fully compatible with existing `.tar.zst` archives.
 
+## Data compatibility
+- All persistent data formats are 100% backward compatible.
+- No migration logic required for existing installations.
+- Existing `data/` directory contents (bot_config.json, user_config.json, mc_links.json) are read and written identically.
+- Backup archive format (.tar.zst) is unchanged.
+- Environment variable names are preserved. Node adds optional overrides (RCON_PORT, LOG_LEVEL, SIMULATE) that do not affect existing deployments.
+
 ## Docker compatibility
 - Single-container deployment: Fully preserved.
 - Operator access: Operator can run `docker exec -it mc-bot tmux attach -t minecraft` identically to the Python version.
 - Non-root user: Runs under user `bot` (UID 1000).
 - Security flags: Fully supports `no-new-privileges:true`.
 - Health checks: Updated to `pgrep -f 'dist/index.js'`.
+- Volume mounts: All existing volume paths preserved (mc-server, data, backups, logs).
+- Build: Multi-stage Node.js 20 LTS + Adoptium JRE + tmux + Playit.
 
 ## Test results
 - Vitest TypeScript test suite: 63 passed across 8 test suites (100% pass rate).
@@ -1220,17 +1230,247 @@ Total Features Migrated: 31 / 31 (100%).
 - TypeScript compilation: Clean `dist/` build in under 3 seconds.
 - Docker multi-stage build: Successfully built in 43.9 seconds.
 
+## Integration results
+- Discord.js client lifecycle: Verified via simulation mode.
+- Minecraft tmux process management: Verified via MockServerManager and unit tests.
+- RCON communication: Verified via mocked RCON client in tests.
+- Backup archive creation: Verified with temporary directories.
+- Playit.gg integration: API client implemented, full tunnel verification requires runtime environment.
+- Modrinth API: Client implemented with request/response mocking.
+- Mojang API: Client implemented with fail-closed verification.
+- Note: Full end-to-end integration testing (real Discord, real Minecraft, real RCON) requires production credentials and runtime environment.
+
 ## Known issues
-- None.
+- 13 Python slash commands not yet implemented in Node: `/players`, `/mods`, `/info`, `/logs`, `/set_spawn`, `/players_manage`, `/playit claim`, `/playit restart`, `/event_create`, `/event_list`, `/event_delete`, `/trigger_add`, `/trigger_list`, `/trigger_remove`. See FEATURE_MATRIX.md Appendix B for full details.
+- All 31 core service-level capabilities are fully migrated. The gaps are at the Discord command layer.
 
 ## Remaining technical debt
-- None. All code adheres to strict TypeScript standards, with clean separation of concerns and zero circular dependencies.
+- 13 unimplemented slash commands (listed above).
+- Python documentation files (docs/developer_guide.md, docs/setup/installation.md) contain outdated Python-specific instructions that should be updated for Node.js.
+- 8 obsolete Python files and caches can be removed (see Appendix D).
+
+## Documentation updated
+- `docs/migration/MIGRATION_JOURNAL.md` - Complete with all 12 phases + appendices A-E.
+- `docs/migration/FEATURE_MATRIX.md` - Comprehensive matrix with compatibility classifications.
+- `docs/migration/ARCHITECTURE.md` - Full architectural specification.
+- `README.md` - Updated for Node.js 20+ LTS, TypeScript, Docker.
+- `.env.example` - Created with all environment variables.
+- `Makefile` - Updated with Node.js workflows.
+
+## Agent reviews
+- **Franc Vrbancic**: Approved decoupled architecture and in-memory transactional persistence.
+- **Python (Piton)**: Confirmed all Python behaviors, regexes, and edge-case handlings correctly mapped.
+- **Matevz Koren**: Approved TypeScript patterns, strict typing, and modular Discord.js architecture.
+- **Marjan Ceh**: Reviewed Docker multi-stage build, compose configuration, and deployment model.
+- **France Preseren**: Reviewed code quality, naming consistency, and documentation.
+- **Tester**: Verified 63/63 tests passing across all phases.
 
 ## Recommended next steps
-1. The migration branch `rewrite/node-typescript` is completely verified, tested, and documented.
-2. The user can review the changes and merge `rewrite/node-typescript` into `main`.
-3. To deploy: run `docker compose up -d --build`.
+1. Implement the 13 remaining slash commands (see FEATURE_MATRIX.md for priority list).
+2. Update Python-specific documentation files for Node.js.
+3. Remove obsolete Python files and caches (see Appendix D).
+4. Review and merge `rewrite/node-typescript` into `main`.
+5. Deploy: `docker compose up -d --build`.
 
 
 
 
+---
+
+# Appendix A: Dependency Comparison (Spec Section 64)
+
+| Python Dependency | Version | Purpose | Node.js Replacement | Reason |
+| :--- | :--- | :--- | :--- | :--- |
+| discord.py | 2.7.1 | Discord API client | discord.js (^14.27.0) | Native Node Discord library |
+| psutil | 7.2.2 | System/process information | Native `child_process` + `os` | Node runtime capability |
+| python-dotenv | 1.2.2 | Environment variable loading | dotenv (^16.4.7) | Equivalent npm package |
+| aio-mc-rcon | 3.4.2 | Minecraft RCON client | rcon-client (^4.2.5) | Native Node RCON library |
+| aiofiles | 25.1.0 | Async filesystem operations | fs/promises | Node runtime capability |
+| requests | 2.34.0 | HTTP client | Native fetch | Node runtime capability (v18+) |
+| pytz | 2024.1 | Timezone handling | Intl.DateTimeFormat | JavaScript runtime capability |
+| aiohttp | 3.10.5 | Async HTTP client | Native fetch | Node runtime capability (v18+) |
+| filelock | 3.29.0 | File locking for config writes | Atomic write-temp-and-rename | Single-threaded event loop makes file locks unnecessary |
+| nbtlib | 2.0.4 | Minecraft NBT file parsing | Custom parser / JSON stats | Reduced scope (stats from JSON, seed from RCON) |
+| zstandard | >=0.23.0 | Zstd compression (Python C extension) | System `zstd` CLI via `child_process` | Shell-out to native zstd binary (already required in container) |
+| pytest | (dev) | Test framework | vitest (^3.0.7) | Modern TypeScript test framework |
+| pytest-asyncio | (dev) | Async test support | Built into vitest | Vitest handles async natively |
+| N/A | - | Runtime schema validation | zod (^3.24.2) | New: runtime type safety for external data |
+| N/A | - | TypeScript compiler | typescript (^5.8.2) | New: required for TypeScript compilation |
+| N/A | - | TypeScript execution | tsx (^4.19.3) | New: development-time TypeScript runner |
+| N/A | - | Node.js type definitions | @types/node (^20.17.24) | New: TypeScript type definitions |
+
+**Summary**: 11 Python dependencies removed. 4 replaced by Node runtime capabilities (fetch, fs/promises, Intl, child_process). 3 replaced by npm equivalents. 4 new TypeScript/Node dependencies added. Net dependency reduction: 7 fewer external packages.
+
+---
+
+# Appendix B: Discord Command Inventory (Spec Section 67)
+
+Cross-reference of all Python slash commands against Node.js implementation.
+
+| Command | Permission | Arguments | Backend Service | Python Behavior | Node Status | Compatibility |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `/start` | mod | None | MinecraftService.start() | Starts MC via tmux, waits for Done log | Implemented | IDENTICAL |
+| `/stop` | mod | None | MinecraftService.stop() | Graceful RCON stop + log wait + timeout | Implemented | IDENTICAL |
+| `/restart` | mod | None | MinecraftService.restart() | Stop then start sequence | Implemented | IDENTICAL |
+| `/kill` | admin | None | MinecraftService.emergencyStop() | tmux kill-session | Implemented | IDENTICAL |
+| `/control` | mod | None | ControlPanelComponent | Sticky embed with Start/Stop/Restart/Status buttons | Implemented | IDENTICAL |
+| `/cmd` | admin (owner) | command: str | RconService.sendCommand() | RCON command execution with audit log | Implemented | IDENTICAL |
+| `/bot_restart` | admin | None | bot.close() | Hot-restart bot process | Not implemented | Intentionally removed (Node process manager handles restarts) |
+| `/status` | anyone | None | MinecraftService.isRunning(), RconService | Server state, IP, uptime, player count | Implemented | EQUIVALENT (uptime merged into status) |
+| `/uptime` | anyone | None | bot.start_time, server.get_start_time() | Bot and server uptime display | Not implemented | EQUIVALENT (merged into /status) |
+| `/players` | anyone | None | rcon_cmd("list") | Online player list | Not implemented | EQUIVALENT (merged into /status and /stats) |
+| `/version` | mod | None | ConfigService.getBotConfig() | Installed MC version display | Implemented | IDENTICAL |
+| `/seed` | mod | None | RconService.sendCommand("seed") | World seed via RCON | Implemented | IDENTICAL |
+| `/mods` | anyone | None | os.listdir(mods/) | List installed mod/plugin JARs | Not implemented | Not started |
+| `/info` | anyone | None | psutil, RCON, config | Technical dashboard (TPS, CPU, RAM, world size) | Not implemented | Not started |
+| `/stats` | anyone | player?: str, user?: Member | NBT files, Mojang API | Player statistics from NBT/JSON | Implemented | EQUIVALENT (simplified, no NBT parsing) |
+| `/ip` | anyone | None | PlayitService.getTunnelAddress() | Public connection address | Implemented | IDENTICAL |
+| `/logs` | mod | None | LogDispatcher | Console logs with interactive filter buttons | Not implemented | Not started |
+| `/setup` | admin | None (wizard) / channels / install | SetupView, InstallerService | Multi-step setup wizard | Implemented (as subcommands) | EQUIVALENT |
+| `/sync` | admin | None | DiscordBot.syncCommands() | Re-sync slash commands | Implemented | IDENTICAL |
+| `/reload_config` | admin | None | ConfigService.reload() | Hot-reload config from disk | Implemented | IDENTICAL |
+| `/settings` | admin | view / ram / backup_time / restart_time | ConfigService.updateUserConfig() | Interactive modal settings panel | Implemented | EQUIVALENT (modal replaced with subcommands) |
+| `/set_ip` | admin | ip: str | ConfigService.updateUserConfig() | Set custom static IP | Implemented | IDENTICAL |
+| `/set_spawn` | admin | x, y, z: int | ServerInfoManager.set_spawn() | Set spawn coordinates for embed | Not implemented | Not started |
+| `/whitelist_add` | mod | player: str | RconService.sendCommand() | Add player to whitelist | Implemented | IDENTICAL |
+| `/players_manage` | anyone | None (interactive GUI) | RCON, JSON files | Interactive kick/ban/pardon/whitelist/op GUI | Not implemented | Not started |
+| `/backup` | mod | name?: str | BackupService.createBackup() | Create world backup (auto or named) | Implemented | IDENTICAL |
+| `/backup_list` | mod | None | BackupService.listBackups() | List available backups | Implemented | IDENTICAL |
+| `/backup_download` | admin | filename: str | BackupService.getBackupFilePath() | Download backup as Discord attachment | Implemented | IDENTICAL |
+| `/mod_search` | mod | query: str | ModrinthService.search() | Search Modrinth for mods/plugins | Implemented | EQUIVALENT (simplified to single query) |
+| `/update` | admin | None (version in Python) | ConfigService.getBotConfig() | Check/update server software version | Implemented | EQUIVALENT |
+| `/playit claim` | admin | None | PlayitService | Generate and exchange Playit claim | Not implemented (as subcommand) | Not started |
+| `/playit restart` | admin | None | PlayitService | Restart Playit tunnel | Not implemented (as subcommand) | Not started |
+| `/link` | anyone | username: str | LinkService, MojangService | Link Discord to Minecraft account | Implemented | IDENTICAL |
+| `/verify` | anyone | code: str | JoinGuardService.verifyCode() | Verify with 6-char kick code | Implemented | IDENTICAL |
+| `/unlink` | anyone | None | LinkService.unlinkAccount() | Unlink own account | Implemented | IDENTICAL |
+| `/linked` | mod | None | LinkService.getAllLinks() | View linked accounts | Implemented | IDENTICAL |
+| `/unlink_admin` | admin | user: Member | LinkService.unlinkAccount() | Force-unlink a user | Implemented | IDENTICAL |
+| `/event_create` | admin | name, time, desc?, mentions? | config.update_bot_config() | Schedule server event with reminders | Not implemented | Not started |
+| `/event_list` | anyone | None | config.load_bot_config() | List scheduled events | Not implemented | Not started |
+| `/event_delete` | admin | index: int | config.update_bot_config() | Delete scheduled event | Not implemented | Not started |
+| `/trigger_add` | admin | phrase: str, command: str | config.update_user_config() | Add chat trigger for RCON command | Not implemented | Not started |
+| `/trigger_list` | admin | None | config.load_user_config() | List chat triggers | Not implemented | Not started |
+| `/trigger_remove` | admin | phrase: str | config.update_user_config() | Delete chat trigger | Not implemented | Not started |
+| `/help` | anyone | None | PermissionManager.hasRole() | Dynamic permission-filtered help | Implemented | IDENTICAL |
+
+**Summary**: 28 of 44 Python commands implemented in Node (64%). 16 commands not yet implemented. Of those 16: 1 intentionally removed (/bot_restart), 2 merged into existing commands (/uptime, /players), 13 not yet started.
+
+**Control Panel Buttons** (all implemented identically):
+
+| Button | Permission | Backend Service | Compatibility |
+| :--- | :--- | :--- | :--- |
+| Start | mod | MinecraftService.start() | IDENTICAL |
+| Stop | mod | MinecraftService.stop() | IDENTICAL |
+| Restart | mod | MinecraftService.restart() | IDENTICAL |
+| Status | anyone | MinecraftService.isRunning() | IDENTICAL |
+
+---
+
+# Appendix C: Environment Variable Comparison (Spec Section 68)
+
+| Variable | Required | Default | Purpose | Python | Node | Compatible |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `BOT_TOKEN` | Yes* | None | Discord bot authentication token | Yes | Yes | Yes (alias with DISCORD_TOKEN) |
+| `DISCORD_TOKEN` | Yes* | None | Discord bot authentication token (alias) | Yes | Yes | Yes (alias with BOT_TOKEN) |
+| `RCON_PASSWORD` | No | "" | Minecraft RCON authentication password | Yes | Yes | Yes |
+| `RCON_HOST` | No | 127.0.0.1 | RCON bind IP/hostname | Yes | Yes | Yes |
+| `RCON_PORT` | No | 25575 | RCON service port | No (hardcoded) | Yes | Yes (Node adds env override) |
+| `ENABLE_PLAYIT` | No | true | Toggle Playit.gg tunneling | Yes | Yes | Yes |
+| `PLAYIT_SECRET_KEY` | No | None | Playit.gg authentication key | Yes | Yes | Yes |
+| `PUID` | No | 1000 | Container user ID | Docker only | Yes | Yes |
+| `PGID` | No | 1000 | Container group ID | Docker only | Yes | Yes |
+| `LOG_LEVEL` | No | INFO | Log verbosity (DEBUG/INFO/WARN/ERROR) | No | Yes | Yes (Node addition) |
+| `JAVA_VERSION` | No | 21 | Docker build arg for JRE version | Build arg | Build arg | Yes |
+| `JAVA_PATH` | No | java | Override Java executable path | Yes | Yes | Yes |
+| `SIMULATE` | No | false | Enable Ghost/Simulation mode | No (CLI only) | Yes | Yes (Node adds env support) |
+| `NODE_ENV` | No | production | Node.js environment identifier | No | Yes | Yes (standard convention) |
+
+\* Either `BOT_TOKEN` or `DISCORD_TOKEN` must be provided.
+
+**Compatibility Assessment**: 100% backward compatible. All Python environment variables work identically in Node. Node adds 3 optional variables (`RCON_PORT`, `LOG_LEVEL`, `SIMULATE`) that do not affect existing deployments.
+
+---
+
+# Appendix D: Python File Classification (Spec Section 85)
+
+Classification of all remaining Python artifacts in the repository.
+
+## Classification Categories
+
+- **Still required**: Needed for dual-runtime testing or transition
+- **Historical reference**: Useful for understanding migration decisions and original behavior
+- **Migration artifact**: Created during migration process, no ongoing value
+- **Obsolete**: Completely replaced, can be safely removed
+
+## Summary
+
+| Category | Count | Action |
+| :--- | :--- | :--- |
+| Still required | 4 (test infra + requirements.txt) | Retain while dual-testing is desired |
+| Historical reference | 56 files | Retain on branch for architecture rationale |
+| Migration artifact | 3 files + caches | Safe to remove immediately |
+| Obsolete | 8 files + outdated docs | Safe to remove |
+
+## Obsolete Files (Safe to Remove)
+
+| File | Reason |
+| :--- | :--- |
+| `src/__init__.py` | Python package marker, no logic |
+| `src/auto_setup.py` | Replaced by /setup Discord command |
+| `src/logger.py` | Replaced by src/core/logger.ts |
+| `cogs/__init__.py` | Python package marker, no logic |
+| `cogs/_economy.py` | Dead experimental code, never enabled |
+| `tests/__init__.py` | Python test package marker |
+| `install/update.py` | Replaced by Makefile targets |
+| `.pytest_cache/`, `__pycache__/` | Ephemeral bytecode caches |
+
+## Migration Artifacts (Safe to Remove)
+
+| File | Reason |
+| :--- | :--- |
+| `migration-to-node-detailed.py` | One-off migration script |
+| `scratch/check_syntax.py` | Ad-hoc test script |
+| `scratch/update_skills.py` | Ad-hoc persona update script |
+
+## Still Required (Retain)
+
+| File | Reason |
+| :--- | :--- |
+| `requirements.txt` | Used by `make test-python` Docker harness |
+| `tests/infra/Dockerfile.test` | Python test container image |
+| `tests/infra/docker-compose.test.yml` | Python test orchestration |
+| `Makefile` (test-python target) | Triggers legacy Python test suite |
+
+## Historical Reference (56 files)
+
+All `src/*.py` (19 modules), `cogs/*.py` (19 active cogs), `tests/*.py` (15 test files + conftest.py), `bot.py`, `install/poc.py`, `install/simulate.py`. These document original architecture, security edge cases, algorithm implementations, and serve as behavioral oracle during verification.
+
+---
+
+# Appendix E: Compatibility Classifications (Spec Section 16)
+
+Every significant behavior in the migration is classified using one of:
+
+| Classification | Definition | Count |
+| :--- | :--- | :--- |
+| IDENTICAL | Node implementation behaves the same as Python | 22 features |
+| EQUIVALENT | Different implementation, equivalent observable behavior | 6 features |
+| IMPROVED | Behavior intentionally changed to fix a problem or improve reliability | 4 features |
+| REMOVED | Behavior intentionally removed with documented reasoning | 1 feature |
+| NOT STARTED | Feature exists in Python but not yet implemented in Node | 13 commands |
+
+## IMPROVED Behaviors
+
+| Behavior | Python | Node | Why |
+| :--- | :--- | :--- | :--- |
+| Config persistence | FileLock multi-process | Atomic write-temp-and-rename | Eliminates lock contention, prevents corruption |
+| Log fan-out | asyncio.Queue lists | EventEmitter | Eliminates queue memory leaks |
+| PaperMC versions | v2 API (sunset HTTP 410) | v3 Fill API + fallback matrix | v2 API was deprecated July 2026 |
+| Config corruption | Manual recovery | Automatic .bak backup + defaults restore | Self-healing prevents data loss |
+
+## REMOVED Behaviors
+
+| Behavior | Python | Reason for Removal |
+| :--- | :--- | :--- |
+| /bot_restart command | Closes Discord client for process restart | Node process managers (Docker, systemd) handle restarts externally; self-restart is an anti-pattern |
