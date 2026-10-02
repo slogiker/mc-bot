@@ -388,3 +388,86 @@ Migrate the configuration system to TypeScript using Zod schemas for runtime val
 
 ## Exit criteria
 - [x] Existing configuration behavior is reproduced and verified
+
+---
+
+# Phase 4: Minecraft Core
+
+## Date
+2026-10-02
+
+## Objective
+Implement the Minecraft management layer in TypeScript, separating process management, server lifecycle, console command execution, RCON communication, log dispatching, and crash recovery, while preserving tmux process management inside Docker and enabling complete headless operation independent of Discord.
+
+## What was inspected
+- Python source: `src/server_interface.py`, `src/server_tmux.py`, `src/server_mock.py`, `src/rcon_manager.py`, `src/log_dispatcher.py`, `cogs/management.py` (`auto_restart_loop`).
+- Tmux session management and `mc-server/bot_state.json` structure.
+- RCON client connection handling and error fallbacks.
+
+## What was changed
+- Created `src/minecraft/server-interface.ts`:
+  - `IServerManager` interface contract and `ServerOperationResult`.
+- Created `src/minecraft/state.ts`:
+  - `ServerStateManager` managing atomic reads and writes of `bot_state.json` (`intentional_stop`, `start_time`).
+- Created `src/minecraft/mock-server.manager.ts`:
+  - Complete in-memory implementation of `IServerManager` for simulation and headless testing with simulated crash support.
+- Created `src/minecraft/tmux-server.manager.ts`:
+  - Production process manager interacting with `tmux` using `execFile` argument arrays.
+  - Session lifecycle: `new-session`, `has-session` (cached with 5s TTL), `send-keys`, `kill-session`.
+  - Graceful stop via console `stop` with `LogDispatcher` confirmation, falling back to `emergencyStop()`.
+- Created `src/minecraft/log-dispatcher.ts`:
+  - Node.js `EventEmitter`-based log tailing system.
+  - Rolling buffer of last 200 lines and reverse-buffer pattern matching (`waitForPattern`).
+- Created `src/minecraft/rcon.service.ts`:
+  - Persistent TCP RCON client using `rcon-client` with auto-reconnect and 5s timeout.
+- Created `src/minecraft/minecraft.service.ts`:
+  - Unified facade coordinating server managers, RCON, logs, and crash recovery.
+  - Automated crash detection loop with auto-restart limit guard (`max_auto_restarts`).
+- Created `src/minecraft/index.ts`:
+  - Re-exported all Minecraft core modules.
+- Created `tests/unit/minecraft.test.ts`:
+  - 11 comprehensive unit tests covering start, stop, restart, duplicate starts, startup failures, crash detection, auto-restart retry limits, command execution, RCON fallback, state persistence, and log streaming.
+
+## Architectural decisions
+- Zero Discord dependencies: `MinecraftService` operates 100% headlessly and can be orchestrated via code or CLI.
+- Argument-array execution (`execFile`) prevents command injection during tmux interactions.
+- `MinecraftService` distinguishes between manual starts (resets retry counter) and crash auto-restarts (increments retry counter up to limit).
+
+## Agent consultations
+- **Franc Vrbancic**: Verified tmux process supervision within Docker and headless mocking architecture.
+- **Piton**: Confirmed exact parity with Python's `auto_restart_loop` retries and RCON fallback to console.
+- **Tester**: Validated test scenarios including unexpected process death and retry limit enforcement.
+
+## Tests performed
+- `npm run typecheck` (`tsc --noEmit`): 0 errors.
+- `npm test` (`vitest run`): 24/24 tests passed across 3 test files (11 minecraft + 9 config + 4 foundation).
+- `npm run build`: Clean `dist/` compilation.
+- `pytest tests/test_config.py`: Verified Python tests remain unaffected (20/20 passed).
+
+## Test results
+- Start, stop, restart, emergencyStop: Verified.
+- Duplicate start prevention: Verified.
+- Failed start handling: Verified.
+- Command execution with RCON fallback: Verified.
+- Crash detection and auto-restart limit: Verified.
+- LogDispatcher pattern matching and line emission: Verified.
+- State persistence (`bot_state.json`): Verified.
+
+## Problems encountered
+- `MinecraftService.start()` initially reset `restartAttempts = 0` on every start, including automatic crash restarts, which caused the auto-restart loop to never reach `max_auto_restarts`.
+
+## How problems were resolved
+- Added `isAutoRestart: boolean` parameter to `start()` so `restartAttempts` is only reset on manual start/restart commands, preserving retry counter across crash recovery attempts.
+
+## Compatibility notes
+- Fully compatible with `bot_state.json` format on disk.
+- Retains compatibility with `docker exec -it mc-bot tmux attach -t minecraft`.
+
+## Documentation updated
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+
+## Remaining Work
+- Proceed to Phase 5: Backups and Scheduled Tasks.
+
+## Exit criteria
+- [x] The Minecraft service can be operated independently of Discord.

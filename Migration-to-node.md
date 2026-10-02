@@ -755,7 +755,7 @@ Test:
 
 ### Exit criteria
 
-The Minecraft service can be operated independently of Discord.
+- [x] The Minecraft service can be operated independently of Discord.
 
 ---
 
