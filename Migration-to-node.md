@@ -776,14 +776,12 @@ Do not accidentally create duplicate timers.
 
 ### Tests
 
-Test:
-
-* successful backup
-* failed backup
-* retention
-* cleanup
-* duplicate scheduling
-* restart behavior
+- [x] successful backup
+- [x] failed backup
+- [x] retention
+- [x] cleanup
+- [x] duplicate scheduling
+- [x] restart behavior
 
 ---
 

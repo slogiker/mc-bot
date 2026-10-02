@@ -57,10 +57,10 @@ Thumbs.db
 desktop.ini
 
 # --- Runtime Data (Volume Mounted) ---
-mc-server/
-backups/
-logs/
-data/*
+/mc-server/
+/backups/
+/logs/
+/data/*
 !data/user_config.json
 !data/bot_config.json
 bot_state.json

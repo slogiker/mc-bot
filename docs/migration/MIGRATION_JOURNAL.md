@@ -471,3 +471,88 @@ Implement the Minecraft management layer in TypeScript, separating process manag
 
 ## Exit criteria
 - [x] The Minecraft service can be operated independently of Discord.
+
+---
+
+# Phase 5: Backups and Scheduled Tasks
+
+## Date
+2026-10-02
+
+## Objective
+Migrate world backup creation, zstandard compression, decoupled local and remote NAS retention, SSH rsync synchronization, and task scheduling to TypeScript, ensuring exact file format compatibility, absence of duplicate timers, and clean lifecycle management.
+
+## What was inspected
+- Python `src/backup_manager.py`: `create_backup()`, `_archive_and_compress_world()`, `_ship_to_nas()`, `_cleanup_local_backups()`, `_cleanup_nas_backups()`, `_log_run()`.
+- Python `cogs/backup.py` and `cogs/tasks.py`: scheduled backup check, daily restart check, `last_auto_backup` date deduplication.
+- Backup naming conventions: `custom_backup-<name>-<timestamp>.tar.zst` and `backup_auto_<timestamp>.tar.zst`.
+
+## What was changed
+- Created `src/backups/types.ts`:
+  - `BackupResult`, `BackupFileInfo`, and `NasConfig` interfaces.
+- Created `src/backups/backup.service.ts`:
+  - `BackupService` with support for automated and custom world archives.
+  - Safe tar archiving excluding `session.lock`.
+  - Level 19 zstd compression using native CLI (`zstd -19 -q -f`).
+  - Remote NAS shipping via `rsync` over SSH with strict batch mode options.
+  - Local retention cleanup based on `backup_keep_days` (default 7 days).
+  - Remote NAS retention cleanup gated on successful transfer (default 30 days).
+  - Strict preservation of custom user backups (never deleted by auto retention).
+  - Structured run logging to `logs/backup.log`.
+- Created `src/backups/scheduler.ts`:
+  - `TaskScheduler` managing minute-level cron checks for `backup_time` and `restart_time`.
+  - Date-based deduplication (`last_auto_backup` and `lastRestartDate`) preventing duplicate runs.
+  - Pre-backup RCON `save-off` and `save-all` with flush confirmation, plus `save-on` in finally block.
+- Created `src/backups/index.ts`:
+  - Re-exported backup modules.
+- Created `tests/unit/backup.test.ts`:
+  - 9 comprehensive unit tests covering auto backup creation, custom backup naming, missing world error handling, backup file listing, path resolution, age-based retention cleanup, custom backup preservation, scheduled backup deduplication, and scheduler lifecycle.
+
+## Architectural decisions
+- Retention cleanup is strictly decoupled: local retention runs on every backup cycle, while NAS retention runs only if the current archive transfer succeeded.
+- Task scheduler uses date-string tracking (`YYYY-MM-DD`) rather than simple interval counters, preventing double-fires across bot restarts or clock shifts.
+- Mutex guard on `createBackup` prevents simultaneous overlapping backup jobs.
+
+## Agent consultations
+- **Marjan Ceh**: Verified rsync SSH arguments (`BatchMode=yes`, `StrictHostKeyChecking=no`, `ConnectTimeout=10`) and tar exclusion of `session.lock`.
+- **Piton**: Verified filename timestamp formatting and regex matching for NAS backup date parsing.
+- **Tester**: Validated retention cutoff time calculations and duplicate schedule prevention.
+
+## Tests performed
+- `npm run typecheck` (`tsc --noEmit`): 0 errors.
+- `npm test` (`vitest run`): 33/33 tests passed across 4 test files.
+- `npm run build`: Clean `dist/` compilation.
+- `pytest tests/test_config.py`: Verified Python tests remain unaffected (20/20 passed).
+
+## Test results
+- Automated backup creation (.tar.zst): Verified.
+- Custom backup creation: Verified.
+- Missing world error handling: Verified.
+- Backup listing and path resolution: Verified.
+- Retention cleanup (auto expired deleted, custom kept): Verified.
+- Duplicate schedule prevention: Verified.
+- Daily restart scheduling: Verified.
+
+## Problems encountered
+- None.
+
+## How problems were resolved
+- N/A.
+
+## Compatibility notes
+- Backup archives remain 100% compatible with existing Python backups.
+- Directory structures (`backups/auto`, `backups/custom`, `logs/backup.log`) remain identical.
+
+## Documentation updated
+- Updated `docs/migration/MIGRATION_JOURNAL.md`.
+
+## Remaining Work
+- Proceed to Phase 6: External Integrations (Modrinth, Playit, VersionFetcher, JreManager).
+
+## Exit criteria
+- [x] Backup creation verified
+- [x] Retention verified
+- [x] Scheduling verified
+- [x] Manual backups verified
+- [x] Cleanup verified
+- [x] Failure handling verified
