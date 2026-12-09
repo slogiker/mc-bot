@@ -20,25 +20,43 @@ export interface SavedInventory {
   enderChest: SavedItem[];
 }
 
+function itemAt(item: Compound["value"], slot: number): SavedItem | null {
+  const { id, Count, count, tag, components } = item;
+  const quantity = count ?? Count;
+  const extra = components ?? tag;
+  if (id?.type !== "string" ||
+      (quantity && quantity.type !== "byte" && quantity.type !== "int")) return null;
+  const amount = quantity?.value ?? 1;
+  if (amount <= 0) return null;
+  return { id: id.value, slot, count: amount, data: extra?.type === "compound" ? extra.value : undefined };
+}
+
 function readItems(root: Compound, name: string): SavedItem[] {
   const list = root.value[name];
   if (list?.type !== "list" || list.value.type !== "compound") return [];
 
   const items: SavedItem[] = [];
   for (const item of list.value.value as Array<Compound["value"]>) {
-    const { id, Slot, Count, count, tag, components } = item;
-    const quantity = count ?? Count;
-    const extra = components ?? tag;
-    if (id?.type !== "string" || Slot?.type !== "byte" ||
-        (quantity?.type !== "byte" && quantity?.type !== "int") || quantity.value <= 0) continue;
-    items.push({
-      id: id.value,
-      slot: Slot.value,
-      count: quantity.value,
-      data: extra?.type === "compound" ? extra.value : undefined
-    });
+    if (item.Slot?.type !== "byte") continue;
+    const entry = itemAt(item, item.Slot.value);
+    if (entry) items.push(entry);
   }
-  return items.sort((a, b) => a.slot - b.slot);
+  return items;
+}
+
+function readInventory(root: Compound): SavedItem[] {
+  const slots = new Map(readItems(root, "Inventory").map((item) => [item.slot, item]));
+  const equipment = root.value.equipment;
+  if (equipment?.type === "compound") {
+    const equipmentSlots = { offhand: -106, feet: 100, legs: 101, chest: 102, head: 103 };
+    for (const [name, slot] of Object.entries(equipmentSlots)) {
+      const entry = equipment.value[name];
+      if (entry?.type !== "compound") continue;
+      const item = itemAt(entry.value, slot);
+      if (item) slots.set(slot, item);
+    }
+  }
+  return [...slots.values()].sort((a, b) => a.slot - b.slot);
 }
 
 export async function readSavedInventory(filename: string): Promise<SavedInventory | null> {
@@ -64,8 +82,8 @@ export async function readSavedInventory(filename: string): Promise<SavedInvento
     const root = parseUncompressed(raw, "big");
     return {
       savedAt: stat.mtime.toISOString(),
-      inventory: readItems(root, "Inventory"),
-      enderChest: readItems(root, "EnderItems")
+      inventory: readInventory(root),
+      enderChest: readItems(root, "EnderItems").sort((a, b) => a.slot - b.slot)
     };
   } finally {
     await file.close();

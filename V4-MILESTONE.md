@@ -61,7 +61,7 @@ This file tracks scope, implementation, tests, and decisions. Check off work onl
 - [ ] Expose documented, scoped read endpoints for server and player stats with schema examples and access tests. Use an optional companion integration only if approved and required.
 - [ ] Test datapack installation and upgrades on real Java server fixtures. Measure collection overhead and verify restart, reload, duplicate event, and offline behavior. [Minecraft Java datapack format](https://minecraft.wiki/w/Data_pack)
 
-**Implemented** · The generated datapack and TypeScript collector provide live scoreboard counters. The two versioned read routes require either the operator key or their own scoped key. A disposable Vanilla 1.21.1 server passed the datapack and RCON smoke test. Existing sources that expose matching objectives can be configured in Settings. Paper and Fabric companion builds, retention, and broader Minecraft-version validation remain. The Fabric resolver selects stable compatible loader metadata and the stable installer dynamically.
+**Implemented** · The generated datapack and TypeScript collector provide live scoreboard counters. The two versioned read routes require either the operator key or their own scoped key. A disposable Vanilla 1.21.1 server passed the datapack and RCON smoke test. Existing sources that expose matching objectives can be configured in Settings. Paper and Fabric companion builds, retention, and broader Minecraft-version validation remain. The companion sources will have separate repositories. The Fabric resolver selects stable compatible loader metadata and the stable installer dynamically.
 
 ## M5 · Make the discovered-chunk map
 
@@ -80,7 +80,7 @@ This file tracks scope, implementation, tests, and decisions. Check off work onl
 - [ ] Verify the API and dashboard expose player and item data through read-only operations.
 - [ ] Keep all NBT and inventory fields owner-only except an explicitly approved subset of read API metrics.
 
-**Implemented** · Read-only player stats, saved inventory, armor, offhand, Ender Chest, and typed item metadata. Tests exercise compressed legacy and modern item formats and verify the source file stays byte-for-byte identical.
+**Implemented** · Read-only player stats, saved inventory, armor, offhand, Ender Chest, and typed item metadata. Tests exercise compressed legacy and modern item formats, including the modern equipment compound, and verify the source file stays byte-for-byte identical.
 
 ## M7 · Rewrite the docs and archive the Python era
 
@@ -110,4 +110,5 @@ This file tracks scope, implementation, tests, and decisions. Check off work onl
 | Browser smoke | Headless Chrome unlocked the dashboard, started simulated Minecraft, drew an Anvil chunk, inspected player stats and inventory, saved settings, and locked the dashboard. |
 | Disposable Minecraft smoke | Mojang Vanilla 1.21.1 JAR, Java 25 locally, and a loopback-only server. Verified datapack loading, a tracked objective through RCON, and saved chunk occupancy. CI is configured to repeat this with Java 21. |
 | Latest Fabric smoke | Minecraft 26.4 on Java 25 ran Fabric Loader 0.20.1. The bundled datapack, RCON scores, and modern saved-region map passed in a disposable world. |
+| Hosted CI | The build, Node tests, Vanilla 1.21.1 on Java 21, and Fabric 26.4 on Java 25 passed in [GitHub Actions](https://github.com/slogiker/mc-bot/actions/runs/48401775912). |
 | Draft PR opened | [slogiker/mc-bot#4](https://github.com/slogiker/mc-bot/pull/4) is open. Production deployment, the maintainer acceptance checklist, optional companions, and the release tag remain pending. |

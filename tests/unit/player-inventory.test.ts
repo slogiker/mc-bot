@@ -59,6 +59,36 @@ describe("Read-only player inventory", () => {
     expect(await fs.readFile(file)).toEqual(original);
   });
 
+  it("reads modern equipped items with omitted counts and supersedes old armor slots", async () => {
+    const file = path.join(world, "player.dat");
+    const player: NBT = {
+      type: "compound",
+      name: "",
+      value: {
+        Inventory: {
+          type: "list",
+          value: { type: "compound", value: [{
+            Slot: { type: "byte", value: 103 },
+            id: { type: "string", value: "minecraft:iron_helmet" }
+          }] }
+        },
+        equipment: {
+          type: "compound",
+          value: {
+            head: { type: "compound", value: { id: { type: "string", value: "minecraft:diamond_helmet" } } },
+            offhand: { type: "compound", value: { id: { type: "string", value: "minecraft:shield" } } }
+          }
+        }
+      }
+    };
+    await fs.writeFile(file, gzipSync(writeUncompressed(player, "big")));
+
+    expect((await readSavedInventory(file))?.inventory).toEqual([
+      { slot: -106, id: "minecraft:shield", count: 1 },
+      { slot: 103, id: "minecraft:diamond_helmet", count: 1 }
+    ]);
+  });
+
   it("returns no snapshot for players who have no saved file", async () => {
     await expect(readSavedInventory(path.join(world, "missing.dat"))).resolves.toBeNull();
   });
