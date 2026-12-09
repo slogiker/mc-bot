@@ -94,7 +94,10 @@ export class InstallerService {
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
-  async installServer(downloadUrl: string): Promise<void> {
+  async installServer(
+    downloadUrl: string,
+    options: ServerInstallOptions = { platform: "paper", version: "custom" }
+  ): Promise<void> {
     const serverDir = this.getServerDir();
     await fs.mkdir(serverDir, { recursive: true });
     const targetJar = path.join(serverDir, "server.jar");
@@ -107,10 +110,7 @@ export class InstallerService {
     const buffer = Buffer.from(await res.arrayBuffer());
     await fs.writeFile(targetJar, buffer);
     await this.acceptEula();
-    await this.configureServerProperties({
-      platform: "paper",
-      version: "custom"
-    });
+    await this.configureServerProperties(options);
     logger.info(`InstallerService: Installed server JAR to ${targetJar}`);
   }
 }

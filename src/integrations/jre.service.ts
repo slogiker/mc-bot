@@ -16,9 +16,8 @@ export class JreService {
     const minor = parts[1] || 20;
     const patch = parts[2] || 0;
 
-    if (major > 1) {
-      return 21;
-    }
+    if (major >= 26) return 25;
+    if (major > 1) return 21;
 
     if (minor > 20 || (minor === 20 && patch >= 5)) {
       return 21;

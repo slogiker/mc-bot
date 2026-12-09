@@ -37,6 +37,13 @@ export const DEFAULT_PERMISSIONS: Record<string, string[]> = {
   ],
 };
 
+const objectiveName = z.string().regex(/^[A-Za-z0-9._+-]{1,16}$/);
+export const TelemetryObjectivesSchema = z.object({
+  deaths: objectiveName.optional(),
+  totalKills: objectiveName.optional(),
+  playTimeTicks: objectiveName.optional()
+}).strict();
+
 export const UserConfigSchema = z
   .object({
     java_ram_min: z
@@ -76,6 +83,7 @@ export const UserConfigSchema = z
       .default(300),
     timezone: z.string().default("auto"),
     custom_ip: z.string().nullable().optional().default(null),
+    telemetry_objectives: TelemetryObjectivesSchema.default({}),
     log_blacklist: z.array(z.string()).default([]),
     triggers: z.record(z.string()).default({}),
     permissions: z.record(z.array(z.string())).default(DEFAULT_PERMISSIONS),
@@ -112,6 +120,7 @@ export const BotConfigSchema = z.object({
   economy: z.record(z.number()).default({}),
   events: z.array(z.record(z.unknown())).default([]),
   mappings: z.record(z.string()).default({}),
+  update_restart_pending: z.enum(["restart", "update"]).nullish(),
   last_auto_backup: z.string().default(""),
   cached_seed: z.string().nullable().default(null),
   installed_version: z.string().nullable().default(null),

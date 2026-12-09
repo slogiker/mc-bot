@@ -6,6 +6,22 @@ import { IRconService } from "./rcon.service";
 import { MojangService } from "../integrations/mojang.service";
 import { LinkService } from "../security/link.service";
 
+import { readSavedInventory, SavedInventory } from "./player-inventory";
+
+const datapackObjectives = {
+  deaths: "mcbot_deaths",
+  totalKills: "mcbot_kills",
+  playTimeTicks: "mcbot_playtime"
+} as const;
+
+export interface LivePlayerStats {
+  source: "mc-bot-datapack" | "configured-scoreboards";
+  sampledAt: string;
+  deaths: number | null;
+  totalKills: number | null;
+  playTimeTicks: number | null;
+}
+
 export interface PlayerStats {
   username: string;
   uuid: string;
@@ -20,6 +36,7 @@ export interface PlayerStats {
   blocksMined: number;
   jumps: number;
   rawStatsFound: boolean;
+  live: LivePlayerStats | null;
 }
 
 export interface UserCacheEntry {
@@ -127,6 +144,21 @@ export class PlayerStatsService {
     return null;
   }
 
+  public async getPlayerInventory(username: string): Promise<SavedInventory | null> {
+    const uuid = await this.resolvePlayerUuid(username);
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(uuid)) {
+      throw new Error("Invalid Minecraft UUID in server records.");
+    }
+    const server = this.getServerDir();
+    const world = path.resolve(server, await this.configService.getWorldFolder());
+    if (!world.startsWith(path.resolve(server) + path.sep)) {
+      throw new Error("The configured world directory must be inside the Minecraft server directory.");
+    }
+    const file = `${uuid}.dat`;
+    const current = await readSavedInventory(path.join(world, "players", "data", file));
+    return current ?? readSavedInventory(path.join(world, "playerdata", file));
+  }
+
   /**
    * Reads player statistics from world/stats/<uuid>.json and live scoreboards.
    */
@@ -134,7 +166,13 @@ export class PlayerStatsService {
     const uuid = await this.resolvePlayerUuid(username);
     const serverDir = this.getServerDir();
     const worldFolder = await this.configService.getWorldFolder();
-    const statsPath = path.join(serverDir, worldFolder, "stats", `${uuid}.json`);
+    const world = path.resolve(serverDir, worldFolder);
+    if (!world.startsWith(path.resolve(serverDir) + path.sep) ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(uuid)) {
+      throw new Error("Invalid world path or Minecraft UUID in server records.");
+    }
+    const filename = `${uuid}.json`;
+    const statsPath = path.join(world, "players", "stats", filename);
 
     let playTimeTicks = 0;
     let deaths = 0;
@@ -147,7 +185,10 @@ export class PlayerStatsService {
     let rawStatsFound = false;
 
     try {
-      const raw = await fs.readFile(statsPath, "utf8");
+      const raw = await fs.readFile(statsPath, "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return fs.readFile(path.join(world, "stats", filename), "utf8");
+        throw error;
+      });
       const parsed = JSON.parse(raw);
       const custom = parsed?.stats?.["minecraft:custom"] || {};
       const mined = parsed?.stats?.["minecraft:mined"] || {};
@@ -190,18 +231,7 @@ export class PlayerStatsService {
       // RCON offline or not responding
     }
 
-    // If online, check live scoreboard data if available
-    if (isOnline) {
-      try {
-        const deathScore = await this.queryScoreboard(username, "mcbot_deaths");
-        if (deathScore !== null && deathScore > deaths) deaths = deathScore;
-
-        const killScore = await this.queryScoreboard(username, "mcbot_kills");
-        if (killScore !== null && killScore > mobKills) mobKills = killScore;
-      } catch {
-        // Scoreboards not configured
-      }
-    }
+    const live = isOnline ? await this.collectDatapackStats(username) : null;
 
     // 20 ticks per second, 3600 seconds per hour = 72,000 ticks/hour
     const playTimeHours = parseFloat((playTimeTicks / 72000).toFixed(1));
@@ -219,12 +249,30 @@ export class PlayerStatsService {
       damageTaken,
       blocksMined,
       jumps,
-      rawStatsFound
+      rawStatsFound,
+      live
     };
   }
 
+  async collectDatapackStats(username: string): Promise<LivePlayerStats | null> {
+    if (!/^[A-Za-z0-9_]{1,16}$/.test(username)) return null;
+    const sampledAt = new Date().toISOString();
+    const configured = this.configService.getUserConfig().telemetry_objectives ?? {};
+    const objectives = { ...datapackObjectives, ...configured };
+    const [deaths, totalKills, playTimeTicks] = await Promise.all([
+      this.queryScoreboard(username, objectives.deaths),
+      this.queryScoreboard(username, objectives.totalKills),
+      this.queryScoreboard(username, objectives.playTimeTicks)
+    ]);
+    if (deaths === null && totalKills === null && playTimeTicks === null) return null;
+    const source = Object.keys(configured).length ? "configured-scoreboards" : "mc-bot-datapack";
+    return { source, sampledAt, deaths, totalKills, playTimeTicks };
+  }
+
   private async queryScoreboard(username: string, objective: string): Promise<number | null> {
-    const res = await this.rconService.sendCommand(`scoreboard players get ${username} ${objective}`);
+    const res = await this.rconService.sendCommand(`scoreboard players get ${username} ${objective}`)
+      .catch(() => null);
+    if (!res) return null;
     if (res.success && res.response) {
       // Format: "username has X [objective]"
       const match = res.response.match(/\bhas\s+(-?\d+)\b/i);

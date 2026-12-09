@@ -1,3 +1,5 @@
+import type { ChatInputCommandInteraction } from "discord.js";
+import { createSetupCommands } from "../../src/discord/commands/setup.commands";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "fs/promises";
 import path from "path";
@@ -132,19 +134,19 @@ describe("Phase 6: External Integrations", () => {
         {
           id: "tun-1",
           tunnel_type: "minecraft-java",
-          assigned_ip: "play.example.com",
-          assigned_port: 25565,
           display_address: "play.example.com:25565",
         },
       ];
 
       vi.spyOn(global, "fetch").mockResolvedValueOnce(
-        new Response(JSON.stringify(mockTunnels), { status: 200 })
+        Response.json({ data: { tunnels: mockTunnels } })
       );
 
       const firstCall = await playit.fetchAddress();
       expect(firstCall.address).toBe("play.example.com:25565");
       expect(firstCall.isCached).toBe(false);
+      expect(fetch).toHaveBeenLastCalledWith("https://mock-playit.gg/v1/agents/rundata",
+        expect.objectContaining({ method: "POST", body: "{}" }));
 
       // Second call uses 2-hour TTL in-memory cache without hitting fetch again
       const secondCall = await playit.fetchAddress();
@@ -199,9 +201,27 @@ describe("Phase 6: External Integrations", () => {
     });
   });
 
+  it("uses compatible stable Fabric metadata for the server launcher", async () => {
+    const versions = new VersionService();
+    const fetchMock = vi.spyOn(global, "fetch")
+      .mockResolvedValueOnce(Response.json([
+        { version: "26.5-snapshot-1", stable: false }, { version: "26.4", stable: true }
+      ]))
+      .mockResolvedValueOnce(Response.json([
+        { loader: { version: "0.21.0", stable: false } },
+        { loader: { version: "0.20.1", stable: true } }
+      ]))
+      .mockResolvedValueOnce(Response.json([{ version: "1.1.2", stable: true }]));
+    expect(await versions.getVersions("fabric", 1)).toEqual(["26.4"]);
+    expect(await versions.getDownloadUrl("fabric", "26.4"))
+      .toBe("https://meta.fabricmc.net/v2/versions/loader/26.4/0.20.1/1.1.2/server/jar");
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "https://meta.fabricmc.net/v2/versions/loader/26.4", expect.any(Object));
+  });
+
   describe("JreService", () => {
     it("maps Minecraft versions to required Java LTS versions", () => {
       const jre = new JreService();
+      expect(jre.getRequiredJavaVersion("26.4")).toBe(25);
       expect(jre.getRequiredJavaVersion("1.21.4")).toBe(21);
       expect(jre.getRequiredJavaVersion("1.20.6")).toBe(21);
       expect(jre.getRequiredJavaVersion("1.20.4")).toBe(17);
@@ -211,6 +231,46 @@ describe("Phase 6: External Integrations", () => {
       expect(jre.getRequiredJavaVersion("1.12.2")).toBe(8);
       expect(jre.getRequiredJavaVersion(null)).toBe(21);
     });
+  });
+
+  it("installs Paper through /setup and saves the chosen settings", async () => {
+    const paperJarUrl = "https://fill-data.papermc.io/paper.jar";
+    const fetchMock = vi.spyOn(global, "fetch")
+      .mockResolvedValueOnce(Response.json([
+        { channel: "BETA", downloads: { "server:default": { url: "https://example.test/beta.jar" } } },
+        { channel: "STABLE", downloads: { "server:default": { url: paperJarUrl } } }
+      ]))
+      .mockResolvedValueOnce(new Response("test Jar"));
+
+    const [setup] = createSetupCommands(
+      configService,
+      new InstallerService(configService, tempDir),
+      new VersionService()
+    );
+    const options = { version: "1.21.4", difficulty: "hard", seed: "test-seed", ram: 6, whitelist: false };
+    const getOption = (key: keyof typeof options) => options[key] ?? null;
+    const interaction = {
+      guild: {},
+      options: {
+        getSubcommand: () => "install",
+        getString: getOption,
+        getInteger: getOption,
+        getBoolean: getOption
+      },
+      deferReply: vi.fn(),
+      editReply: vi.fn()
+    };
+
+    await setup!.execute(interaction as unknown as ChatInputCommandInteraction);
+
+    expect(fetchMock).toHaveBeenNthCalledWith(2, paperJarUrl);
+    expect(interaction.editReply).toHaveBeenLastCalledWith("Installed paper 1.21.4. Use /start when you are ready.");
+    expect(configService.getBotConfig().installed_version).toBe("1.21.4");
+    expect(configService.getUserConfig().java_ram_max).toBe("6G");
+    const props = await fs.readFile(path.join(tempDir, "mc-server", "server.properties"), "utf-8");
+    expect(props).toContain("difficulty=hard");
+    expect(props).toContain("level-seed=test-seed");
+    expect(props).toContain("white-list=false");
   });
 
   describe("InstallerService", () => {

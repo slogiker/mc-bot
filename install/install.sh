@@ -56,69 +56,7 @@ send_discord_notice() {
 
     echo -e "${BLUE}${ICON_INFO} Sending Discord notification...${NC}"
 
-    # Try Node.js CLI first (Node v4.0+), then fallback to Python3 (legacy v3.x)
-    if docker exec -e NOTICE_MSG="$message" "$container_name" node dist/cli.js --notify "🔔 **System Notice:** $message" &>/dev/null; then
-        return 0
-    fi
-    
-    # Use docker exec to run a small python snippet inside the container
-    # We pass the message via an environment variable to avoid shell escaping issues
-    docker exec -e NOTICE_MSG="$message" "$container_name" python3 -c "
-import asyncio
-import discord
-import json
-import os
-import sys
-
-async def send():
-    try:
-        if not os.path.exists('data/bot_config.json'):
-            return
-        with open('data/bot_config.json', 'r') as f:
-            cfg = json.load(f)
-        
-        channel_id = cfg.get('debug_channel_id')
-        token = os.getenv('BOT_TOKEN')
-        msg = os.getenv('NOTICE_MSG')
-        
-        # Reliability: Fallback to reading .env if token is missing in environment
-        if not token and os.path.exists('.env'):
-            with open('.env', 'r') as f:
-                for line in f:
-                    if line.startswith('BOT_TOKEN='):
-                        token = line.split('=', 1)[1].strip().strip(chr(34)).strip(chr(39))
-                        break
-        
-        if not channel_id or not token or not msg:
-            return
-        
-        client = discord.Client(intents=discord.Intents.default())
-
-        @client.event
-        async def on_ready():
-            try:
-                channel = await client.fetch_channel(int(channel_id))
-                if channel:
-                    await channel.send(f'🔔 **System Notice:** {msg}')
-            except Exception as e:
-                pass
-            finally:
-                await client.close()
-
-        try:
-            await client.start(token)
-        except Exception as e:
-            pass
-    except Exception as e:
-        pass
-
-if __name__ == '__main__':
-    try:
-        # Run with a 15-second timeout to prevent hanging the install script
-        asyncio.run(asyncio.wait_for(send(), timeout=15.0))
-    except:
-        pass
-" || echo "Warning: Could not send Discord notification."
+    docker exec "$container_name" node dist/cli.js --notify "🔔 **System Notice:** $message" &>/dev/null || echo "Warning: Could not send Discord notification."
 }
 
 graceful_stop_minecraft() {
@@ -126,24 +64,17 @@ graceful_stop_minecraft() {
     if docker ps --format '{{.Names}}' | grep -q "^${container_name}$"; then
         echo -e "  ${YELLOW}${ICON_GEAR} Gracefully stopping Minecraft server...${NC}"
         
-        # 0. Set intentional stop in bot_state.json to prevent the running bot from triggering auto-restart
-        if [ -d "mc-server" ]; then
-            echo '{"intentional_stop": true}' > mc-server/bot_state.json
-        fi
-        
         # 1. Warn players
-        docker exec "$container_name" node dist/cli.js --rcon "say ⚠️ Server is restarting for maintenance/updates in 5 seconds..." &>/dev/null || \
-        docker exec "$container_name" python3 -c "import asyncio; from src.utils import rcon_cmd; asyncio.run(rcon_cmd('say ⚠️ Server is restarting for maintenance/updates in 5 seconds...'))" &>/dev/null || true
+        docker exec "$container_name" node dist/cli.js --rcon "say ⚠️ Server is restarting for maintenance/updates in 5 seconds..." &>/dev/null || true
         sleep 5
         
         # 2. Issue stop command
-        docker exec "$container_name" node dist/cli.js --rcon "stop" &>/dev/null || \
-        docker exec "$container_name" python3 -c "import asyncio; from src.utils import rcon_cmd; asyncio.run(rcon_cmd('stop'))" &>/dev/null || true
+        docker exec "$container_name" node dist/cli.js --rcon "stop" &>/dev/null || true
         
         # 3. Wait for Java process to exit (max 60 seconds)
         local timeout=60
         local count=0
-        while docker exec "$container_name" pgrep -f java &>/dev/null && [ $count -lt $timeout ]; do
+        while docker exec "$container_name" pgrep -x java &>/dev/null && [ $count -lt $timeout ]; do
             echo -n "."
             sleep 1
             count=$((count + 1))
@@ -151,7 +82,8 @@ graceful_stop_minecraft() {
         echo ""
         
         if [ $count -eq $timeout ]; then
-            echo -e "  ${RED}${ICON_CROSS} Minecraft server did not stop in time. Forcing stop...${NC}"
+            echo -e "  ${RED}${ICON_CROSS} Minecraft server did not stop in time. Maintenance cancelled.${NC}"
+            return 1
         else
             echo -e "  ${GREEN}${ICON_CHECK} Minecraft server stopped gracefully.${NC}"
         fi
@@ -185,16 +117,20 @@ do_stop() {
 }
 
 do_restart() {
-    send_discord_notice "Bot is restarting. Be right back! 🔄"
-    graceful_stop_minecraft
-    
-    # Set pending restart flag in bot_config.json
-    node -e "const fs = require('fs'); const fn='data/bot_config.json'; const d = fs.existsSync(fn) ? JSON.parse(fs.readFileSync(fn)) : {}; d['update_restart_pending']='restart'; fs.writeFileSync(fn, JSON.stringify(d, null, 2));" 2>/dev/null || \
-    python3 -c "import json, os; fn='data/bot_config.json'; d=json.load(open(fn)) if os.path.exists(fn) else {}; d['update_restart_pending']='restart'; json.dump(d, open(fn, 'w'))" 2>/dev/null || true
-    
-    local cmd=$(get_compose_cmd)
+    local cmd
+    cmd=$(get_compose_cmd)
     if [ -z "$cmd" ]; then echo "Docker Compose not found."; return 1; fi
-    $cmd restart
+    send_discord_notice "Bot is restarting. Be right back! 🔄"
+    mark_minecraft_for_resume "$cmd"
+    graceful_stop_minecraft
+    $cmd restart mc-bot
+}
+
+mark_minecraft_for_resume() {
+    local cmd="$1"
+    if docker exec mc-bot pgrep -x java &>/dev/null; then
+        $cmd run --rm --no-deps mc-bot node dist/cli.js --resume-on-start
+    fi
 }
 
 do_logs() {
@@ -210,68 +146,50 @@ do_status() {
 }
 
 do_update() {
-    send_discord_notice "Bot is updating to the latest version. Be right back! 🚀"
-    graceful_stop_minecraft
-    
-    # Set pending update flag in bot_config.json
-    node -e "const fs = require('fs'); const fn='data/bot_config.json'; const d = fs.existsSync(fn) ? JSON.parse(fs.readFileSync(fn)) : {}; d['update_restart_pending']='update'; fs.writeFileSync(fn, JSON.stringify(d, null, 2));" 2>/dev/null || \
-    python3 -c "import json, os; fn='data/bot_config.json'; d=json.load(open(fn)) if os.path.exists(fn) else {}; d['update_restart_pending']='update'; json.dump(d, open(fn, 'w'))" 2>/dev/null || true
-    
-    echo -e "${BLUE}${ICON_GEAR} Updating MC-Bot...${NC}"
-    git pull origin main || true
-    local cmd=$(get_compose_cmd)
+    local cmd
+    cmd=$(get_compose_cmd)
     if [ -z "$cmd" ]; then echo "Docker Compose not found."; return 1; fi
-    $cmd up -d --build
+    git pull --ff-only
+    $cmd build mc-bot
+    send_discord_notice "Bot is updating. Be right back! 🚀"
+    mark_minecraft_for_resume "$cmd"
+    graceful_stop_minecraft
+    $cmd up -d --force-recreate mc-bot
     echo -e "${GREEN}${ICON_CHECK} Bot updated and restarted.${NC}"
 }
 
+do_archive_world() {
+    local cmd
+    cmd=$(get_compose_cmd)
+    if [ -z "$cmd" ]; then echo "Docker Compose not found."; return 1; fi
+    graceful_stop_minecraft
+    $cmd stop mc-bot
+    $cmd run --rm --no-deps mc-bot node dist/cli.js --archive-world
+}
+
 do_delete_world() {
-    echo -e "\n${RED}${BOLD}${ICON_WARN} WARNING: This will PERMANENTLY delete the Minecraft world!${NC}"
-    echo -ne "${YELLOW}Are you absolutely sure? (y/N): ${NC}"
-    read confirm
+    local confirm
+    echo -ne "Archive the current world and stop the bot? [y/N] "
+    read -r confirm
     if [[ ! $confirm =~ ^[Yy]$ ]]; then
         echo "Aborted."
         return 0
     fi
 
-    send_discord_notice "The Minecraft world is being deleted/reset. Bot will be offline briefly. 💾"
-    
-    # Detect world name from server.properties
-    WORLD_NAME="world"
-    if [ -f "mc-server/server.properties" ]; then
-        PROP_NAME=$(grep "level-name=" mc-server/server.properties | cut -d'=' -f2 | tr -d '\r\n ')
-        if [ -n "$PROP_NAME" ]; then WORLD_NAME="$PROP_NAME"; fi
-    fi
-
-    echo -ne "Do you want to create a backup first? [Y/n] "
-    read do_backup
-    if [[ -z "$do_backup" || $do_backup =~ ^[Yy]$ ]]; then
-        DATE_STR=$(date +%Y-%m-%d_%H-%M-%S)
-        mkdir -p backups
-        BACKUP_FILE="backups/world-before-delete-${DATE_STR}.tar.gz"
-        echo -e "Creating safety backup: $BACKUP_FILE ..."
-        tar -czf "$BACKUP_FILE" "mc-server/$WORLD_NAME" &>/dev/null || true
-        echo -e "Backup created: $BACKUP_FILE"
-    fi
-
-    echo -e "Deleting world folder: mc-server/$WORLD_NAME ..."
-    rm -rf "mc-server/$WORLD_NAME"
-    # Also remove session.lock if it exists
-    rm -f "mc-server/session.lock"
-    
-    echo -e "${GREEN}${ICON_CHECK} World deleted successfully.${NC}"
-    
-    echo -ne "\nRestart the bot now? [Y/n] "
-    read restart_now
-    if [[ -z "$restart_now" || $restart_now =~ ^[Yy]$ ]]; then
-        do_restart
-    fi
+    do_archive_world
+    echo "Use ./install/install.sh start to bring the bot back online."
 }
 
 do_reinstall() {
     send_discord_notice "Bot is entering Reinstall Mode. Full reset in progress. 🛠️"
     echo -e "\n${BLUE}${BOLD}${ICON_GEAR} Reinstalling everything...${NC}"
     SKIP_DETECTION=1
+    echo -ne "Archive the existing world before reinstalling? [y/N] "
+    read -r del_world
+    if [[ $del_world =~ ^[Yy]$ ]]; then
+        do_archive_world
+    fi
+
     # 1. Credentials
     echo -e "Which credentials do you want to reset?"
     echo -e "  1) Discord Bot Token only"
@@ -284,41 +202,6 @@ do_reinstall() {
         2) rm -f data/playit_secret.key; echo "Playit key cleared." ;;
         3) rm -f .env data/playit_secret.key; echo "All credentials cleared." ;;
     esac
-
-    # 2. World deletion
-    echo -ne "\n${ICON_WARN} ${YELLOW}Do you want to delete the current world save? (y/N) ${NC}"
-    read del_world
-    if [[ $del_world =~ ^[Yy]$ ]]; then
-        # Detect world name from server.properties
-        WORLD_NAME="world"
-        if [ -f "mc-server/server.properties" ]; then
-            PROP_NAME=$(grep "level-name=" mc-server/server.properties | cut -d'=' -f2 | tr -d '\r\n ')
-            if [ -n "$PROP_NAME" ]; then WORLD_NAME="$PROP_NAME"; fi
-        fi
-
-        echo -ne "Do you want to create a backup first? [Y/n] "
-        read do_backup
-        if [[ -z "$do_backup" || $do_backup =~ ^[Yy]$ ]]; then
-            DATE_STR=$(date +%Y-%m-%d_%H-%M-%S)
-            BACKUP_FILE="backups/backup-final-${DATE_STR}.zip"
-            echo -e "Creating backup: $BACKUP_FILE ..."
-            mkdir -p backups
-            # Check if zip is installed
-            if command -v zip &> /dev/null; then
-                zip -r "$BACKUP_FILE" "mc-server/$WORLD_NAME" &>/dev/null || true
-            else
-                tar -czf "${BACKUP_FILE}.tar.gz" "mc-server/$WORLD_NAME" &>/dev/null || true
-                BACKUP_FILE="${BACKUP_FILE}.tar.gz"
-            fi
-            echo -e "Backup created: $BACKUP_FILE"
-        fi
-        echo -e "Deleting world and associated files..."
-        rm -rf "mc-server/$WORLD_NAME"
-        rm -f "mc-server/server.properties"
-        rm -f "mc-server/session.lock"
-    else
-         echo -e "Keeping world files. You can always restart fresh if you use /setup again in Discord."
-    fi
 
     echo -e "\n${ICON_CHECK} Reinstall preparation complete. Continuing setup...\n"
 }
@@ -335,7 +218,7 @@ show_help() {
     echo -e "  ${NC}status${NC}       - Show container status"
     echo -e "  ${BLUE}update${NC}       - Pull latest code and rebuild"
     echo -e "  ${RED}reinstall${NC}    - Reconfigure credentials and/or reset world"
-    echo -e "  ${RED}delete-world${NC} - Permanently delete the current Minecraft world"
+    echo -e "  ${RED}delete-world${NC} - Archive the current world and stop the bot"
     echo -e ""
     echo -e "Options:"
     echo -e "  ${MAGENTA}--skip-start${NC} - Run setup without starting containers"
@@ -343,6 +226,12 @@ show_help() {
     echo -e ""
     echo -e "If no command is provided, the interactive installer will launch."
 }
+
+# Ensure we are in the project root
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ "$(basename "$SCRIPT_DIR")" == "install" ]]; then
+    cd "$(dirname "$SCRIPT_DIR")"
+fi
 
 # --- Argument Parsing ---
 
@@ -378,12 +267,6 @@ for arg in "$@"; do
         ;;
     esac
 done
-
-# Ensure we are in the project root
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ "$(basename "$SCRIPT_DIR")" == "install" ]]; then
-    cd "$(dirname "$SCRIPT_DIR")"
-fi
 
 # ---------------------------------------------------------
 # 1. Welcome Header

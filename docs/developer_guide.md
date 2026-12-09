@@ -1,68 +1,73 @@
-# Developer Guide
+# Develop MC-Bot v4
 
-Welcome to the MC-Bot Developer Guide! This document provides an overview of the core architecture and a step-by-step tutorial on how to extend the bot by creating your own Discord Cog.
+## Run the project
 
-## 🏗️ Core Architecture
+Run `npm ci`, `npm run build`, and `npm test` from the repository root. The test suite requires `zstd` and localhost TCP access for HTTP tests. Use `npm run dev` to launch a development instance with a built browser client. Change the working directory and configuration only when you intend to point the process at a different deployment.
 
-MC-Bot is designed to run entirely within a single Docker container. Here is a high-level overview of how the components interact:
+Use synthetic fixtures and a disposable Minecraft installation for release checks. Application-level tests supply mock dependencies or enable simulation. Review which integrations the test exercises before configuring external credentials.
 
-- **Discord Bot (Python):** The brain of the operation, built with `discord.py`. It handles commands, permissions, and interacts with the Minecraft server.
-- **Minecraft Server:** Runs as a background process within the same Docker container, managed via `tmux`.
-- **RCON Communication:** The bot communicates with the Minecraft server using the RCON protocol (Restricted to `localhost`). This allows the bot to send commands securely without exposing RCON to the internet.
-- **Log Streaming:** The bot reads the Minecraft server's console output live using a `tail -F` mechanism, allowing it to stream logs directly to Discord and parse player events (e.g., joins, leaves, deaths).
+## Where changes belong
 
----
+| Path | Responsibility |
+| --- | --- |
+| `src/app.ts` | Construct services and orchestrate startup and shutdown. |
+| `src/api/` | HTTP and browser presentation, including owner authorization and the dashboard. |
+| `src/discord/` | Slash commands, component interactions, and Discord permissions. |
+| `src/minecraft/` | Server lifecycle, RCON, telemetry, world reads, and native player statistics. |
+| `src/config/` | Configuration schemas, storage, and migration. |
+| `src/backups/` | Backup operations, retention, and scheduling. |
+| `src/integrations/` | Server downloads, version lookup, Mojang, Modrinth, and Playit. |
+| `tests/unit/` and `tests/integration/` | Focused fixtures and end-to-end service wiring. |
 
-## 🛠️ Tutorial: Creating a Custom Cog
+Use the same application service for a feature exposed through Discord and the dashboard. Keep operator secrets out of client assets and approximate the permissions of real callers when writing integration tests.
 
-In `discord.py`, a "Cog" is a module that groups related commands and events. We will create a simple `PingCog` that responds with the bot's latency and basic server status.
+## Dashboard API
 
-### Step 1: Create the Cog File
+The embedded server defaults to host-local access. Send `Authorization: Bearer <operator key>` to access the admin endpoints. The browser uses that header with the entered key and clears its in-memory copy when locked. The public page shell contains the unlock form.
 
-Create a new file in the `bot/cogs/` directory (or wherever cogs are stored) named `ping_cog.py`.
+| Method and path | Behavior |
+| --- | --- |
+| `GET /api/status` | Read Minecraft state, addresses, version, memory configuration, and active players. |
+| `POST /api/server/{start,stop,restart,kill}` | Request a lifecycle operation. |
+| `GET /api/players/{username}/stats` | Read native player statistics and available telemetry. |
+| `GET /api/world/region?dimension=overworld&x=0&z=0` | List saved chunk slots for one Anvil region. Dimension accepts `overworld`, `nether`, or `end`. |
+| `GET /api/backups` | List available backup archives. |
+| `POST /api/backups` | Trigger a manual backup. |
+| `GET /api/links` | List account links. |
+| `POST /api/rcon` | Execute a command with an operator credential. |
 
-```python
-import discord
-from discord.ext import commands
-from discord import app_commands
-import logging
+A region contains 32 by 32 chunks. Slot `n` is at local coordinates `n % 32` and `floor(n / 32)`. The dashboard displays occupancy based on saved region headers. Player visits and chunks that have yet to be saved are separate concepts. For the planned public read contract and release gates, see [the v4 milestone](../V4-MILESTONE.md).
 
-logger = logging.getLogger("PingCog")
+## Troubleshooting
 
-class PingCog(commands.Cog):
-    """A simple Cog for checking bot latency."""
+- Dashboard does not respond. Verify the bot started, `ADMIN_API_KEY` is configured, and the URL uses the configured local `API_PORT`.
+- Slash commands are missing. Check the guild and token, set `DISCORD_FULL_COMMANDS=true` for setup commands, and recreate the container.
+- Minecraft fails after an upgrade. Inspect bot and Minecraft logs, then verify the installed Java release, server JAR, and world version before retrying.
+- The map is empty. Check the selected dimension and region coordinates against a saved world. The dashboard reads saved region files only.
 
-    def __init__(self, bot):
-        self.bot = bot
+[Historical Python documentation](archive/python/README.md) is available for context on old installations.
 
-    @app_commands.command(name="ping", description="Replies with pong and the bot latency.")
-    async def ping_command(self, interaction: discord.Interaction):
-        # Calculate the latency in milliseconds
-        latency = round(self.bot.latency * 1000)
-        
-        # Respond to the user
-        await interaction.response.send_message(f"🏓 Pong! Latency: `{latency}ms`", ephemeral=True)
+## Scoped telemetry queries
 
-# The setup function is required for discord.py to load the Cog
-async def setup(bot):
-    await bot.add_cog(PingCog(bot))
-    logger.info("PingCog loaded.")
-```
+Set `TELEMETRY_READ_KEY` to a separate secret to allow local integrations to call these read-only v1 endpoints. Pass it as a bearer token. The key cannot access inventory, world regions, settings, or server actions.
 
-### Step 2: Tie it into the Architecture
+- `GET /api/v1/telemetry/server` returns the server state, uptime when known, RCON availability, and sample time.
+- `GET /api/v1/telemetry/players/{username}` returns native saved counters and a separate live datapack sample. A source may be unavailable, in which case its value is `null`. Playtime is in ticks. The vanilla datapack provides tracked deaths, total kills, and playtime through scoreboards. These scoreboard counters can begin later than the native world counters. For existing datapacks or plugins that maintain equivalent scoreboards, enter their objective names in Settings. Leave unavailable fields blank to use the MC-Bot objectives. The playtime objective must report ticks.
 
-To ensure your new Cog works within the MC-Bot architecture:
+Inspect a player’s saved inventory with the owner-only `GET /api/players/{username}/inventory` route. The response includes the player file’s modification time, inventory, Ender Chest, and typed metadata from item tags or components. Inventory inspection never writes the player file.
 
-1. **Permissions:** You might want to restrict who can use this command. You can do this by using the `@app_commands.checks.has_permissions(...)` decorator or MC-Bot's custom permission decorators if applicable.
-2. **Loading the Cog:** MC-Bot usually loads all cogs dynamically from a specified directory (e.g., `bot/cogs/`). If your bot loads cogs explicitly in `main.py` or a dedicated cog-loader, be sure to add `'cogs.ping_cog'` to the list of loaded extensions.
-3. **Interacting with Minecraft:** If your command needed to talk to the server, you would inject or access the RCON manager (typically available via `self.bot.rcon` or a similar service class).
+## SQLite storage
 
-### Step 3: Test Your Command
+Run Node.js 24 or newer. The first production start imports `data/user_config.json`, `data/bot_config.json`, and `data/mc_links.json` into `data/mc-bot.sqlite` in one transaction. If a data-directory config is absent, the import checks the original project-level `config.json` for fallback fields. The original JSON stays on disk. Discord IDs are imported as strings because numeric snowflakes can exceed JavaScript’s integer precision.
 
-1. Restart the Docker container (`make restart` or docker commands).
-2. The bot will automatically sync slash commands with Discord upon startup.
-3. Go to your Discord server and type `/ping`.
+SQLite becomes the source of truth for bot settings and account links once the import commits. The bot, dashboard, and maintenance CLI use the database. For a database backup, stop the bot and copy the whole `data/` directory, preserving any SQLite sidecar files. For rollback to a version that uses JSON storage, restore the pre-upgrade data copy. The initial import files do not reflect settings changed after upgrading.
 
-### Conclusion
+If an import fails, review the startup log and correct the named source file before retrying. Do not remove the database to retry a completed migration without considering changes already saved in it.
 
-You've successfully created a new command! From here, you can explore the codebase to see how existing commands (like `/start` or `/logs`) interact with the RCON system and Docker environment to build more complex features.
+## Fabric compatibility
+
+Setup resolves the current stable game list, a stable Fabric Loader build compatible with the selected game, and a stable installer from Fabric Meta. The release fixture pins Minecraft 26.4 and runs on Java 25. For other Minecraft builds, choose the correct Java version before running the installer.
+
+Minecraft 26.1 and later store the standard dimensions under `dimensions/minecraft/` and player files under `players/data` and `players/stats`. The dashboard supports these paths and their legacy equivalents. This matters when comparing world data before and after the game migrates a save.
+
+The bundled collector is available on Fabric without a companion mod. A separate companion, or another data source, can use the local read API. Future writes from companions will need a separate scoped credential and a versioned ingestion contract.

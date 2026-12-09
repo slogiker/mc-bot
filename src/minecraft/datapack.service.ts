@@ -3,6 +3,14 @@ import * as path from "node:path";
 import { logger } from "../core/logger";
 import { IConfigService } from "../config";
 
+const supportedPackFormats: Readonly<Record<string, number>> = {
+  "1.20": 15, "1.20.1": 15, "1.20.2": 18, "1.20.3": 26, "1.20.4": 26,
+  "1.20.5": 41, "1.20.6": 41,
+  "1.21": 48, "1.21.1": 48, "1.21.2": 57, "1.21.3": 57, "1.21.4": 61,
+  "1.21.5": 71, "1.21.6": 80, "1.21.7": 81, "1.21.8": 81,
+  "26.4": 129
+};
+
 export class DatapackService {
   constructor(
     private readonly configService: IConfigService,
@@ -26,12 +34,21 @@ export class DatapackService {
 
     try {
       const serverDir = this.getServerDir();
-      const worldFolder = await this.configService.getWorldFolder();
-      const datapackDir = path.join(serverDir, worldFolder, "datapacks", "mc-bot");
+      const version = this.configService.getBotConfig().installed_version;
+      const packFormat = version ? supportedPackFormats[version] : undefined;
+      if (!packFormat) {
+        logger.info("Datapack installation skipped for this unrecognized Minecraft version. Saved player statistics are still available.");
+        return false;
+      }
+      const world = path.resolve(serverDir, await this.configService.getWorldFolder());
+      if (!world.startsWith(path.resolve(serverDir) + path.sep)) {
+        throw new Error("The configured world directory must be inside the Minecraft server directory.");
+      }
+      const datapackDir = path.join(world, "datapacks", "mc-bot");
+      const functionsFolder = packFormat >= 48 ? "function" : "functions";
 
-      // 1. Create directories
-      const tagsDir = path.join(datapackDir, "data", "minecraft", "tags", "function");
-      const functionsDir = path.join(datapackDir, "data", "mcbot", "function");
+      const tagsDir = path.join(datapackDir, "data", "minecraft", "tags", functionsFolder);
+      const functionsDir = path.join(datapackDir, "data", "mcbot", functionsFolder);
 
       await fs.mkdir(tagsDir, { recursive: true });
       await fs.mkdir(functionsDir, { recursive: true });
@@ -40,7 +57,8 @@ export class DatapackService {
       const mcmetaContent = JSON.stringify(
         {
           pack: {
-            pack_format: 48,
+            ...(packFormat >= 82 ? { min_format: [packFormat, 0], max_format: [packFormat, 0] }
+              : { pack_format: packFormat }),
             description: "MC-Bot live statistics and telemetry helper"
           }
         },
@@ -63,8 +81,8 @@ export class DatapackService {
       const loadFunctionLines = [
         "# MC-Bot auto-generated scoreboard setup",
         "scoreboard objectives add mcbot_deaths deathCount \"Deaths\"",
-        "scoreboard objectives add mcbot_kills totalKillCount \"Kills\"",
-        "scoreboard objectives add mcbot_playtime custom:play_time \"Playtime\"",
+        "scoreboard objectives add mcbot_kills totalKillCount \"Total kills\"",
+        "scoreboard objectives add mcbot_playtime minecraft.custom:minecraft.play_time \"Playtime\"",
         ""
       ].join("\n");
 

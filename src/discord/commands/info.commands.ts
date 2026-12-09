@@ -89,6 +89,50 @@ export function createInfoCommands(
     }
   };
 
+  const infoCmd: CommandModule = {
+    data: new SlashCommandBuilder()
+      .setName("info")
+      .setDescription("Show the join address, Minecraft version, and server type"),
+    roleLevel: "anyone",
+    async execute(interaction) {
+      await interaction.deferReply();
+      const botConfig = configService.getBotConfig();
+      const address = configService.getUserConfig().custom_ip;
+      const tunnel = !address && playitService ? await playitService.getTunnelAddress() : null;
+      const embed = new EmbedBuilder()
+        .setTitle("Minecraft Server Info")
+        .setColor(0x5865f2)
+        .addFields(
+          { name: "Join address", value: address || (tunnel ? `${tunnel.ip}:${tunnel.port}` : "Unavailable") },
+          { name: "Version", value: botConfig.installed_version || "Not installed", inline: true },
+          { name: "Server type", value: botConfig.installed_platform || "vanilla", inline: true }
+        );
+      await interaction.editReply({ embeds: [embed] });
+    }
+  };
+
+  const playersCmd: CommandModule = {
+    data: new SlashCommandBuilder()
+      .setName("players")
+      .setDescription("List players currently online"),
+    roleLevel: "anyone",
+    async execute(interaction) {
+      await interaction.deferReply();
+      if (!(await minecraftService.isRunning())) {
+        await interaction.editReply("The Minecraft server is offline.");
+        return;
+      }
+
+      const result = await rconService.sendCommand("list");
+      await interaction.editReply({
+        content: result.success && result.response
+          ? result.response.slice(0, 2000)
+          : "The player list is unavailable.",
+        allowedMentions: { parse: [] }
+      });
+    }
+  };
+
   const versionCmd: CommandModule = {
     data: new SlashCommandBuilder()
       .setName("version")
@@ -244,5 +288,5 @@ export function createInfoCommands(
     }
   };
 
-  return [statusCmd, ipCmd, versionCmd, seedCmd, statsCmd, modsCmd];
+  return [statusCmd, infoCmd, playersCmd, ipCmd, versionCmd, seedCmd, statsCmd, modsCmd];
 }

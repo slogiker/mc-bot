@@ -1,8 +1,8 @@
 # Minecraft Discord Bot Dockerfile
-# Node.js 20 LTS + Java 21 + tmux + Playit.gg
+# Node.js 24 LTS + Java 21 + tmux + Playit.gg
 
 # --- Stage 1: Build TypeScript ---
-FROM node:20-bookworm-slim AS builder
+FROM node:24-bookworm-slim AS builder
 
 WORKDIR /app
 COPY package*.json tsconfig.json ./
@@ -11,7 +11,7 @@ COPY src/ ./src/
 RUN npm run build
 
 # --- Stage 2: Production Runner ---
-FROM node:20-bookworm-slim AS runner
+FROM node:24-bookworm-slim AS runner
 
 # Default Java version (e.g., 8, 17, 21, 25). Can be overridden via --build-arg JAVA_VERSION=...
 ARG JAVA_VERSION=21

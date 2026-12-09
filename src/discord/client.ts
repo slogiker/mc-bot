@@ -111,14 +111,18 @@ export class DiscordBot implements ICollisionNotifier {
       ...createSetupCommands(
         this.services.configService,
         this.services.installerService,
-        this.services.versionService
+        this.services.versionService,
+        () => this.services.minecraftService.isRunning()
       )
     ];
 
-    const helpCommands = createHelpCommands(this.permissionManager, list);
-    list.push(...helpCommands);
+    const mainCommands = new Set(["start", "stop", "restart", "status", "info", "players"]);
+    const available = process.env.DISCORD_FULL_COMMANDS === "true"
+      ? list
+      : list.filter((command) => mainCommands.has(command.data.name));
+    const helpCommands = createHelpCommands(this.permissionManager, available);
 
-    for (const cmd of list) {
+    for (const cmd of [...available, ...helpCommands]) {
       this.commands.set(cmd.data.name, cmd);
     }
   }
@@ -136,7 +140,7 @@ export class DiscordBot implements ICollisionNotifier {
       try {
         if (interaction.isChatInputCommand()) {
           await this.handleSlashCommand(interaction);
-        } else if (interaction.isButton()) {
+        } else if (interaction.isButton() && this.commands.has("control")) {
           await this.controlPanel.handleButton(interaction);
         }
       } catch (err) {
@@ -214,7 +218,7 @@ export class DiscordBot implements ICollisionNotifier {
   }
 
   public async syncCommands(guildId?: string): Promise<void> {
-    const token = process.env.DISCORD_TOKEN;
+    const token = this.client.token || this.services.configService.getEnvConfig().botToken;
     if (!token || !this.client.user) {
       logger.warn("Discord: Cannot sync commands without token or client user");
       return;
@@ -229,6 +233,9 @@ export class DiscordBot implements ICollisionNotifier {
       if (targetGuildId) {
         logger.info(`Discord: Syncing ${body.length} commands to guild ${targetGuildId}...`);
         await rest.put(Routes.applicationGuildCommands(this.client.user.id, targetGuildId), { body });
+        if (process.env.DISCORD_FULL_COMMANDS !== "true" && !guildId) {
+          await rest.put(Routes.applicationCommands(this.client.user.id), { body: [] });
+        }
         logger.info("Discord: Guild commands synced successfully.");
       } else {
         logger.info(`Discord: Syncing ${body.length} global commands...`);

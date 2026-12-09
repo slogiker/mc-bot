@@ -1,3 +1,4 @@
+import { BotDatabase, linkRecordsSchema } from "../storage/bot-database";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { logger } from "../core/logger";
@@ -21,7 +22,10 @@ export class LinkService {
   private inMemoryCache: Record<string, MCLink> | null = null;
   private writeMutex: Promise<void> = Promise.resolve();
 
-  constructor(private readonly dataFile: string = path.join(process.cwd(), "data", "mc_links.json")) {}
+  constructor(
+    private readonly dataFile = path.join(process.cwd(), "data", "mc_links.json"),
+    private readonly database?: BotDatabase
+  ) {}
 
   private async ensureInitialized(): Promise<void> {
     if (this.inMemoryCache !== null) {
@@ -63,87 +67,84 @@ export class LinkService {
     return this.writeMutex;
   }
 
-  public async getLinkByDiscord(discordId: string | number): Promise<MCLink | null> {
+  private async readLinks(): Promise<Record<string, MCLink>> {
+    if (this.database) return this.database.get("mc_links", linkRecordsSchema);
     await this.ensureInitialized();
-    const id = String(discordId);
-    return this.inMemoryCache?.[id] ? { ...this.inMemoryCache[id] } : null;
+    return this.inMemoryCache ?? {};
+  }
+
+  private async mutateLinks<T>(edit: (links: Record<string, MCLink>) => T): Promise<T> {
+    if (this.database) {
+      let result: T;
+      this.database.update("mc_links", linkRecordsSchema, (links) => { result = edit(links); });
+      return result!;
+    }
+    await this.ensureInitialized();
+    const result = edit(this.inMemoryCache!);
+    await this.persist();
+    return result;
+  }
+
+  public async getLinkByDiscord(discordId: string | number): Promise<MCLink | null> {
+    const entry = (await this.readLinks())[String(discordId)];
+    return entry ? { ...entry } : null;
   }
 
   public async getLinkByMC(mcUsername: string): Promise<MCLinkWithDiscordId | null> {
-    await this.ensureInitialized();
     const target = mcUsername.toLowerCase();
-    for (const [discordId, entry] of Object.entries(this.inMemoryCache ?? {})) {
-      if (entry.mc_username.toLowerCase() === target) {
-        return {
-          discord_id: discordId,
-          ...entry
-        };
-      }
+    for (const [discordId, entry] of Object.entries(await this.readLinks())) {
+      if (entry.mc_username.toLowerCase() === target) return { discord_id: discordId, ...entry };
     }
     return null;
   }
 
   public async getAllLinks(): Promise<Record<string, MCLink>> {
-    await this.ensureInitialized();
-    return JSON.parse(JSON.stringify(this.inMemoryCache ?? {}));
+    return structuredClone(await this.readLinks());
   }
 
   public async linkAccount(discordId: string | number, mcUsername: string, isPremium: boolean): Promise<void> {
-    await this.ensureInitialized();
     const id = String(discordId);
     const target = mcUsername.toLowerCase();
 
-    // Prevent duplicate ownership of same MC username
-    for (const [existingId, entry] of Object.entries(this.inMemoryCache ?? {})) {
-      if (entry.mc_username.toLowerCase() === target && existingId !== id) {
-        delete this.inMemoryCache![existingId];
+    await this.mutateLinks((links) => {
+      for (const [existingId, entry] of Object.entries(links)) {
+        if (entry.mc_username.toLowerCase() === target && existingId !== id) {
+          throw new Error("This Minecraft account is already linked.");
+        }
       }
-    }
-
-    this.inMemoryCache![id] = {
-      mc_username: mcUsername,
-      is_premium: isPremium,
-      linked_at: new Date().toISOString(),
-      last_verified: null,
-      last_disconnect: null
-    };
-
-    await this.persist();
+      links[id] = {
+        mc_username: mcUsername,
+        is_premium: isPremium,
+        linked_at: new Date().toISOString(),
+        last_verified: null,
+        last_disconnect: null
+      };
+    });
   }
 
   public async unlinkAccount(discordId: string | number): Promise<boolean> {
-    await this.ensureInitialized();
-    const id = String(discordId);
-    if (!this.inMemoryCache || !(id in this.inMemoryCache)) {
-      return false;
-    }
-    delete this.inMemoryCache[id];
-    await this.persist();
-    return true;
+    return this.mutateLinks((links) => {
+      const id = String(discordId);
+      if (!Object.hasOwn(links, id)) return false;
+      delete links[id];
+      return true;
+    });
   }
 
   public async recordVerified(mcUsername: string): Promise<void> {
-    await this.ensureInitialized();
-    const target = mcUsername.toLowerCase();
-    for (const entry of Object.values(this.inMemoryCache ?? {})) {
-      if (entry.mc_username.toLowerCase() === target) {
-        entry.last_verified = Date.now() / 1000;
-        await this.persist();
-        return;
-      }
-    }
+    await this.recordTime(mcUsername, "last_verified");
   }
 
   public async recordDisconnect(mcUsername: string): Promise<void> {
-    await this.ensureInitialized();
-    const target = mcUsername.toLowerCase();
-    for (const entry of Object.values(this.inMemoryCache ?? {})) {
-      if (entry.mc_username.toLowerCase() === target) {
-        entry.last_disconnect = Date.now() / 1000;
-        await this.persist();
-        return;
-      }
-    }
+    await this.recordTime(mcUsername, "last_disconnect");
+  }
+
+  private async recordTime(mcUsername: string, field: "last_verified" | "last_disconnect"): Promise<void> {
+    await this.mutateLinks((links) => {
+      const target = mcUsername.toLowerCase();
+      const entry = Object.values(links).find((link) => link.mc_username.toLowerCase() === target);
+      if (entry) entry[field] = Date.now() / 1000;
+    });
   }
 
   public async grantEmergencyGrace(mcUsername: string): Promise<void> {
@@ -151,21 +152,10 @@ export class LinkService {
   }
 
   public async isWithinGrace(mcUsername: string): Promise<boolean> {
-    await this.ensureInitialized();
-    const target = mcUsername.toLowerCase();
+    const entry = await this.getLinkByMC(mcUsername);
+    if (!entry) return false;
     const now = Date.now() / 1000;
-
-    for (const entry of Object.values(this.inMemoryCache ?? {})) {
-      if (entry.mc_username.toLowerCase() === target) {
-        if (entry.last_verified !== null && (now - entry.last_verified) <= GRACE_SECONDS) {
-          return true;
-        }
-        if (entry.last_disconnect !== null && (now - entry.last_disconnect) <= DISCONNECT_GRACE_SECONDS) {
-          return true;
-        }
-        return false;
-      }
-    }
-    return false;
+    return (entry.last_verified !== null && now - entry.last_verified <= GRACE_SECONDS) ||
+      (entry.last_disconnect !== null && now - entry.last_disconnect <= DISCONNECT_GRACE_SECONDS);
   }
 }

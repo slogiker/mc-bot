@@ -17,6 +17,8 @@ import {
 import { ConfigStorage } from "./storage";
 import { logger } from "../core/logger";
 
+import type { BotDatabase } from "../storage/bot-database";
+
 export class ConfigService implements IConfigService {
   private userConfig!: UserConfig;
   private botConfig!: BotConfig;
@@ -29,7 +31,10 @@ export class ConfigService implements IConfigService {
   // Simple promise queue for atomic mutations
   private writeQueue: Promise<void> = Promise.resolve();
 
-  constructor(private readonly projectRoot: string = process.cwd()) {
+  constructor(
+    private readonly projectRoot = process.cwd(),
+    private readonly database?: BotDatabase
+  ) {
     const dataDir = path.join(this.projectRoot, "data");
     const userConfigFile = path.join(dataDir, "user_config.json");
     const botConfigFile = path.join(dataDir, "bot_config.json");
@@ -72,6 +77,10 @@ export class ConfigService implements IConfigService {
 
   async init(simulation = false): Promise<void> {
     this.simulationMode = simulation;
+    if (this.database) {
+      await this.reload();
+      return;
+    }
     await this.checkAndMigrateLegacy();
 
     this.userConfig = await this.userStorage.load(this.simulationMode);
@@ -82,6 +91,11 @@ export class ConfigService implements IConfigService {
 
   async reload(): Promise<void> {
     this.loadEnv();
+    if (this.database) {
+      this.userConfig = this.database.get("user_config", UserConfigSchema);
+      this.botConfig = this.database.get("bot_config", BotConfigSchema);
+      return;
+    }
     this.userConfig = await this.userStorage.load(this.simulationMode);
     this.botConfig = await this.botStorage.load(this.simulationMode);
     logger.info("Configuration reloaded from disk.");
@@ -156,6 +170,10 @@ export class ConfigService implements IConfigService {
 
   async updateUserConfig(updater: (draft: UserConfig) => void | UserConfig): Promise<void> {
     return this.enqueueWrite(async () => {
+      if (this.database) {
+        this.userConfig = this.database.update("user_config", UserConfigSchema, updater);
+        return;
+      }
       const cloned: UserConfig = JSON.parse(JSON.stringify(this.userConfig));
       const result = updater(cloned);
       const updated = result !== undefined ? result : cloned;
@@ -170,6 +188,10 @@ export class ConfigService implements IConfigService {
 
   async updateBotConfig(updater: (draft: BotConfig) => void | BotConfig): Promise<void> {
     return this.enqueueWrite(async () => {
+      if (this.database) {
+        this.botConfig = this.database.update("bot_config", BotConfigSchema, updater);
+        return;
+      }
       const cloned: BotConfig = JSON.parse(JSON.stringify(this.botConfig));
       const result = updater(cloned);
       const updated = result !== undefined ? result : cloned;

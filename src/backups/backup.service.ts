@@ -16,16 +16,17 @@ export class BackupService {
   private isBackupRunning = false;
 
   private nasConfig: NasConfig = {
-    user: "slogiker",
-    host: "192.168.1.41",
-    destDir: "/pool-bulk/backups/mc-bot/",
+    user: "",
+    host: "",
+    destDir: "",
     sshKeyPath: "~/.ssh/mc-bot-backup",
     retentionDays: 30,
   };
 
   constructor(
     private readonly configService: IConfigService,
-    private readonly projectRoot: string = process.cwd()
+    private readonly projectRoot: string = process.cwd(),
+    private readonly pauseWorldSaves?: () => Promise<(() => Promise<void>) | undefined>
   ) {
     this.backupDir = path.join(this.projectRoot, "backups");
     this.autoDir = path.join(this.backupDir, "auto");
@@ -50,8 +51,6 @@ export class BackupService {
   async createBackup(
     customName?: string,
     options?: {
-      onBeforeSave?: () => Promise<void>;
-      onAfterSave?: () => Promise<void>;
       skipNasShipping?: boolean;
     }
   ): Promise<BackupResult> {
@@ -65,7 +64,6 @@ export class BackupService {
     }
 
     this.isBackupRunning = true;
-    let saveDisabled = false;
 
     try {
       await this.init();
@@ -76,40 +74,37 @@ export class BackupService {
       const isCustom = Boolean(customName && customName.trim());
       const safeCustomName = customName ? customName.trim().replace(/[^a-zA-Z0-9_-]/g, "_") : "";
 
-      const filename = isCustom
-        ? `custom_backup-${safeCustomName}-${timestamp}.tar.zst`
-        : `backup_auto_${timestamp}.tar.zst`;
-
+      const basename = isCustom
+        ? `custom_backup-${safeCustomName}-${timestamp}`
+        : `backup_auto_${timestamp}`;
       const destDir = isCustom ? this.customDir : this.autoDir;
+      let filename = `${basename}.tar.zst`;
+      for (let duplicate = 1; await fs.access(path.join(destDir, filename)).then(() => true, () => false); duplicate++) {
+        filename = `${basename}-${duplicate}.tar.zst`;
+      }
       const destPath = path.join(destDir, filename);
 
       logger.info(`BackupService: Starting backup '${filename}'...`);
 
-      // 1. Hook for pre-backup save-off / flush if server is active
-      if (options?.onBeforeSave) {
-        try {
-          await options.onBeforeSave();
-          saveDisabled = true;
-        } catch (saveErr) {
-          logger.warn(`BackupService: Pre-backup flush warning: ${saveErr}`);
-        }
+      const serverDir = path.resolve(this.resolveServerDir());
+      const worldPath = path.resolve(serverDir, await this.configService.getWorldFolder());
+      if (!worldPath.startsWith(serverDir + path.sep)) {
+        throw new Error("The configured world directory must be inside the Minecraft server directory.");
       }
+      const world = await fs.lstat(worldPath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (!world?.isDirectory()) throw new Error(`World directory not found at ${worldPath}`);
 
-      // 2. Archive and compress world directory
-      const serverDir = this.resolveServerDir();
-      const worldFolder = await this.configService.getWorldFolder();
-      const worldPath = path.join(serverDir, worldFolder);
-
-      const worldExists = await fs
-        .access(worldPath)
-        .then(() => true)
-        .catch(() => false);
-
-      if (!worldExists) {
-        throw new Error(`World directory not found at ${worldPath}`);
+      const resume = await this.pauseWorldSaves?.();
+      let sizes;
+      try {
+        sizes = await this.archiveAndCompress(worldPath, destPath);
+      } finally {
+        await resume?.();
       }
-
-      const { sizeBefore, sizeAfter } = await this.archiveAndCompress(worldPath, destPath);
+      const { sizeBefore, sizeAfter } = sizes;
       logger.info(
         `BackupService: World archive created (${sizeBefore} B raw -> ${sizeAfter} B compressed).`
       );
@@ -118,7 +113,8 @@ export class BackupService {
       let nasSuccess = false;
       let nasError: string | undefined;
 
-      if (!options?.skipNasShipping) {
+      const ship = !options?.skipNasShipping && Boolean(this.nasConfig.host);
+      if (ship) {
         const nasRes = await this.shipToNas(destPath);
         nasSuccess = nasRes.success;
         nasError = nasRes.error;
@@ -132,9 +128,9 @@ export class BackupService {
         const localRetentionDays = this.configService.getUserConfig().backup_keep_days;
         await this.cleanupLocalBackups(localRetentionDays);
 
-        if (nasSuccess && !options?.skipNasShipping) {
+        if (nasSuccess && ship) {
           await this.cleanupNasBackups(this.nasConfig.retentionDays);
-        } else if (!options?.skipNasShipping) {
+        } else if (ship) {
           logger.warn("BackupService: Remote shipping failed or skipped; NAS retention skipped.");
         }
       }
@@ -157,13 +153,6 @@ export class BackupService {
         error: err.message || String(err),
       };
     } finally {
-      if (saveDisabled && options?.onAfterSave) {
-        try {
-          await options.onAfterSave();
-        } catch (reEnableErr) {
-          logger.error("BackupService: Failed to re-enable auto-save:", reEnableErr);
-        }
-      }
       this.isBackupRunning = false;
     }
   }
@@ -184,13 +173,26 @@ export class BackupService {
       const worldParent = path.dirname(worldPath);
       const worldBase = path.basename(worldPath);
 
+      const worldNames = [worldBase];
+      if (this.configService.getBotConfig().installed_platform === "paper") {
+        for (const suffix of ["_nether", "_the_end"]) {
+          const label = worldBase + suffix;
+          const directory = await fs.stat(path.join(worldParent, label)).catch((error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return null;
+            throw error;
+          });
+          if (directory?.isDirectory()) worldNames.push(label);
+        }
+      }
+
       await execFileAsync("tar", [
         "--exclude=session.lock",
         "-cf",
         tempTarPath,
         "-C",
         worldParent,
-        worldBase,
+        "--",
+        ...worldNames,
       ]);
 
       const statBefore = await fs.stat(tempTarPath);
@@ -286,10 +288,9 @@ export class BackupService {
           continue;
         }
 
-        const match = file.match(/backup_auto_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2})/);
-        if (match && match[1]) {
-          const dateStr = match[1].replace("_", " ").replace("-", ":");
-          const fileDate = new Date(dateStr);
+        const match = file.match(/^backup_auto_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})(?:-\d+)?\.tar\.zst$/);
+        if (match) {
+          const fileDate = new Date(`${match[1]}T${match[2]}:${match[3]}:00`);
           if (!isNaN(fileDate.getTime()) && fileDate.getTime() < cutoffTime) {
             toDelete.push(file);
           }
@@ -303,7 +304,7 @@ export class BackupService {
           sshKeyPath,
           `${user}@${host}`,
           `rm -f ${deleteArgs}`,
-        ]);
+        ], { timeout: 15_000 });
         logger.info(`BackupService: Deleted ${toDelete.length} expired NAS backups.`);
         return toDelete.length;
       }

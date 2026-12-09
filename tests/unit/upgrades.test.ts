@@ -68,6 +68,22 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
       expect(uuid1).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     });
 
+    it("reports live datapack counters separately from saved vanilla statistics", async () => {
+      vi.mocked(rconService.sendCommand).mockImplementation(async (command) => ({
+        success: true,
+        response: command === "list" ? "Online: Steve"
+          : command.endsWith("mcbot_kills") ? "Steve has 12 [Total kills]" : "No score"
+      }));
+
+      const stats = await statsService.getPlayerStats("Steve");
+      expect(stats.rawStatsFound).toBe(false);
+      expect(stats.mobKills).toBe(0);
+      expect(stats.live).toEqual({
+        source: "mc-bot-datapack", sampledAt: expect.any(String),
+        deaths: null, totalKills: 12, playTimeTicks: null
+      });
+    });
+
     it("resolves UUID from server usercache.json when present", async () => {
       const usercache = [
         {
@@ -184,12 +200,14 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
           playerStatsService: statsService,
           rconService
         },
-        { port: 3456, host: "127.0.0.1" }
+        { port: 3456, host: "127.0.0.1", apiKey: "test-operator-key" }
       );
 
       await apiServer.start();
 
-      const res = await fetch("http://127.0.0.1:3456/api/status");
+      const res = await fetch("http://127.0.0.1:3456/api/status", {
+        headers: { Authorization: "Bearer test-operator-key" }
+      });
       expect(res.status).toBe(200);
 
       const data = await res.json();
@@ -209,10 +227,44 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
           playerStatsService: statsService,
           rconService
         },
-        { port: 3457, host: "127.0.0.1", apiKey: "secret_admin_token" }
+        { port: 3457, host: "127.0.0.1", apiKey: "secret_admin_token", telemetryReadKey: "read-only-key" }
       );
 
       await apiServer.start();
+
+      const page = await fetch("http://127.0.0.1:3457/");
+      expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      const html = await page.text();
+      expect(html).toContain("Minecraft server dashboard");
+      expect(html).not.toContain("secret_admin_token");
+
+      const blockedAction = await fetch("http://127.0.0.1:3457/api/server/start", { method: "POST" });
+      expect(blockedAction.status).toBe(401);
+      expect(await minecraftService.isRunning()).toBe(false);
+
+      const reader = { Authorization: "Bearer read-only-key" };
+      const telemetry = await fetch("http://127.0.0.1:3457/api/v1/telemetry/server", { headers: reader });
+      expect(telemetry.status).toBe(200);
+      expect(await telemetry.json()).toMatchObject({ state: "offline", uptimeSeconds: null });
+      expect((await fetch("http://127.0.0.1:3457/api/settings", { headers: reader })).status).toBe(401);
+      expect((await fetch("http://127.0.0.1:3457/api/players/Steve/inventory", { headers: reader })).status).toBe(401);
+      expect((await fetch("http://127.0.0.1:3457/api/server/start", { method: "POST", headers: reader })).status).toBe(401);
+
+      mockConfigService.updateUserConfig = vi.fn(async (update) => {
+        update(mockConfigService.getUserConfig());
+      });
+      const set = (body: string) => fetch("http://127.0.0.1:3457/api/settings", {
+        method: "PATCH",
+        headers: { Authorization: "Bearer secret_admin_token", "Content-Type": "application/json" },
+        body
+      });
+      expect((await set('{"backup_time":"25:00"}')).status).toBe(400);
+      expect((await set('{"guild_id":"123"}')).status).toBe(400);
+      expect((await set('null')).status).toBe(400);
+      expect(mockConfigService.updateUserConfig).not.toHaveBeenCalled();
+      const saved = await set('{"backup_time":"17:30"}');
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toMatchObject({ backup_time: "17:30" });
 
       // 1. Request without token -> 401 Unauthorized
       const unauthorizedRes = await fetch("http://127.0.0.1:3457/api/status");
@@ -237,26 +289,29 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
           playerStatsService: statsService,
           rconService
         },
-        { port: 3458, host: "127.0.0.1" }
+        { port: 3458, host: "127.0.0.1", apiKey: "test-operator-key" }
       );
 
       await apiServer.start();
 
+      const headers = { Authorization: "Bearer test-operator-key" };
+
       // 1. Player stats route
-      const statsRes = await fetch("http://127.0.0.1:3458/api/players/Steve/stats");
+      const statsRes = await fetch("http://127.0.0.1:3458/api/players/Steve/stats", { headers });
       expect(statsRes.status).toBe(200);
       const statsData = await statsRes.json();
       expect(statsData.username).toBe("Steve");
 
       // 2. Server start action
       const startRes = await fetch("http://127.0.0.1:3458/api/server/start", {
-        method: "POST"
+        method: "POST",
+        headers
       });
       expect(startRes.status).toBe(200);
       expect(await minecraftService.isRunning()).toBe(true);
 
       // 3. Backups route
-      const backupRes = await fetch("http://127.0.0.1:3458/api/backups");
+      const backupRes = await fetch("http://127.0.0.1:3458/api/backups", { headers });
       expect(backupRes.status).toBe(200);
       const backupData = await backupRes.json();
       expect(backupData.backups).toHaveLength(1);

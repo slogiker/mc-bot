@@ -6,6 +6,7 @@ import { IServerManager, ServerOperationResult } from "./server-interface";
 import { ServerStateManager } from "./state";
 import { LogDispatcher } from "./log-dispatcher";
 import { IConfigService } from "../config/types";
+import { JreService } from "../integrations/jre.service";
 import { logger } from "../core/logger";
 
 const execFileAsync = util.promisify(execFile);
@@ -21,7 +22,7 @@ export class TmuxServerManager implements IServerManager {
 
   constructor(
     private readonly configService: IConfigService,
-    private readonly logDispatcher?: LogDispatcher,
+    _logDispatcher?: LogDispatcher,
     private readonly projectRoot: string = process.cwd()
   ) {
     const serverDir = this.getServerDir();
@@ -92,18 +93,11 @@ export class TmuxServerManager implements IServerManager {
     await this.runTmux(["kill-session", "-t", this.sessionName]);
 
     const userCfg = this.configService.getUserConfig();
-    const javaPath = process.env.JAVA_PATH || "java";
-    const javaCmd = `cd "${serverDir}" && "${javaPath}" -Xms${userCfg.java_ram_min} -Xmx${userCfg.java_ram_max} -jar "server.jar" nogui`;
-
-    logger.info(`TmuxServerManager: Starting server with command: ${javaCmd}`);
+    const javaPath = await new JreService(this.projectRoot)
+      .getJavaExecutable(this.configService.getBotConfig().installed_version);
     const launchRes = await this.runTmux([
-      "new-session",
-      "-d",
-      "-s",
-      this.sessionName,
-      "bash",
-      "-c",
-      javaCmd,
+      "new-session", "-d", "-s", this.sessionName, "-c", serverDir, "--",
+      javaPath, `-Xms${userCfg.java_ram_min}`, `-Xmx${userCfg.java_ram_max}`, "-jar", "server.jar", "nogui"
     ]);
 
     if (!launchRes.success) {
@@ -150,28 +144,22 @@ export class TmuxServerManager implements IServerManager {
     });
 
     logger.info("TmuxServerManager: Sending stop command via tmux...");
-    await this.sendCommand("stop");
+    try {
+      await this.sendCommand("stop");
+    } catch (error) {
+      return { success: false, message: error instanceof Error ? error.message : String(error) };
+    }
 
-    if (this.logDispatcher) {
-      logger.info("TmuxServerManager: Waiting for server shutdown confirmation via logs...");
-      const stoppedGracefully = await this.logDispatcher.waitForPattern(
-        "Thread RCON Listener stopped",
-        45000
-      );
-      if (!stoppedGracefully) {
-        logger.warn("TmuxServerManager: Server did not stop gracefully within 45s. Emergency killing session.");
-        return this.emergencyStop();
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      this.lastStatusCheck = 0;
+      if (!(await this.isRunning())) {
+        logger.info("TmuxServerManager: Server stopped successfully.");
+        return { success: true, message: "Server stopped successfully" };
       }
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
-
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    if (await this.isRunning()) {
-      return this.emergencyStop();
-    }
-
-    this.lastStatusCheck = 0;
-    logger.info("TmuxServerManager: Server stopped successfully.");
-    return { success: true, message: "Server stopped successfully" };
+    return { success: false, message: "Minecraft is still shutting down. Check its console before trying again." };
   }
 
   async emergencyStop(): Promise<ServerOperationResult> {
@@ -209,7 +197,7 @@ export class TmuxServerManager implements IServerManager {
     if (res.success) {
       logger.info(`TmuxServerManager: Sent command to server: ${command}`);
     } else {
-      logger.error(`TmuxServerManager: Failed to send command '${command}': ${res.stderr}`);
+      throw new Error(`Could not send command to the Minecraft console: ${res.stderr}`);
     }
   }
 }

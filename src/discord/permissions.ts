@@ -11,6 +11,9 @@ export class PermissionManager {
     reason?: string;
   } {
     const botConfig = this.configService.getBotConfig();
+    if (botConfig.guild_id && interaction.guildId !== botConfig.guild_id) {
+      return { allowed: false, reason: "This bot is configured for a different Discord server." };
+    }
     const commandChannelId = botConfig.command_channel_id;
 
     if (!commandChannelId || !interaction.channelId) {

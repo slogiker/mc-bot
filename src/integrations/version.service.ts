@@ -1,5 +1,12 @@
 import { logger } from "../core/logger";
 
+const fabricMeta = "https://meta.fabricmc.net/v2/versions";
+
+interface FabricVersion {
+  version: string;
+  stable: boolean;
+}
+
 interface VersionCache {
   versions: string[];
   timestamp: number;
@@ -9,7 +16,7 @@ export class VersionService {
   private cache: Record<string, VersionCache> = {};
   private readonly cacheTtlMs = 3600 * 1000; // 1 hour
 
-  private readonly mojangeManifestUrl =
+  private readonly mojangManifestUrl =
     "https://launchermeta.mojang.com/mc/game/version_manifest.json";
 
   private readonly paperApiUrl = "https://fill.papermc.io/v3/projects/paper";
@@ -44,7 +51,13 @@ export class VersionService {
       let versions: string[] = [];
       if (platform === "paper") {
         versions = await this.fetchPaperVersions();
-      } else if (platform === "vanilla" || platform === "fabric") {
+      } else if (platform === "fabric") {
+        const response = await fetch(`${fabricMeta}/game`, { signal: AbortSignal.timeout(6000) });
+        if (response.ok) {
+          const releases = await response.json() as FabricVersion[];
+          versions = releases.filter((release) => release.stable).map((release) => release.version);
+        }
+      } else {
         versions = await this.fetchVanillaVersions();
       }
 
@@ -82,10 +95,11 @@ export class VersionService {
       clearTimeout(timer);
 
       if (res.ok) {
-        const data = (await res.json()) as any;
-        const versions = data.versions || Object.keys(data.versions || {});
-        if (Array.isArray(versions) && versions.length > 0) {
-          return versions.reverse();
+        const data = await res.json() as { versions?: string[] | Record<string, string[]> };
+        const versions = Array.isArray(data.versions) ? data.versions : Object.values(data.versions ?? {}).flat();
+        const releases = versions.filter((version) => /^\d+(?:\.\d+)+$/.test(version));
+        if (releases.length > 0) {
+          return releases.sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
         }
       }
     } catch {
@@ -101,7 +115,7 @@ export class VersionService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 6000);
 
-    const res = await fetch(this.mojangeManifestUrl, {
+    const res = await fetch(this.mojangManifestUrl, {
       headers: { "User-Agent": "mc-bot/4.0.0" },
       signal: controller.signal,
     });
@@ -118,14 +132,44 @@ export class VersionService {
   }
 
   async getDownloadUrl(platform: string, version: string): Promise<string | null> {
+    const versionPath = encodeURIComponent(version);
     if (platform === "paper") {
-      return `https://fill.papermc.io/v3/projects/paper/versions/${version}/builds/latest/downloads/paper-${version}-latest.jar`;
+      const response = await fetch(`${this.paperApiUrl}/versions/${versionPath}/builds`, {
+        headers: { "User-Agent": "mc-bot/4.0.0 (https://github.com/slogiker/mc-bot)" },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) return null;
+      const builds = await response.json() as Array<{
+        channel: string;
+        downloads: { "server:default"?: { url: string } };
+      }>;
+      return builds.find((build) => build.channel === "STABLE" && build.downloads["server:default"])
+        ?.downloads["server:default"]?.url ?? null;
     }
     if (platform === "vanilla") {
-      return `https://serverjars.com/api/fetchJar/vanilla/${version}`;
+      const manifest = await fetch(this.mojangManifestUrl, { signal: AbortSignal.timeout(10_000) });
+      if (!manifest.ok) return null;
+      const data = await manifest.json() as { versions: Array<{ id: string; url: string }> };
+      const entry = data.versions.find(({ id }) => id === version);
+      if (!entry) return null;
+      const metadata = await fetch(entry.url, { signal: AbortSignal.timeout(10_000) });
+      if (!metadata.ok) return null;
+      const release = await metadata.json() as { downloads?: { server?: { url: string } } };
+      return release.downloads?.server?.url ?? null;
     }
     if (platform === "fabric") {
-      return `https://meta.fabricmc.net/v2/versions/loader/${version}/0.15.11/1.0.1/server/jar`;
+      const request = { signal: AbortSignal.timeout(10_000) };
+      const [loaders, installers] = await Promise.all([
+        fetch(`${fabricMeta}/loader/${versionPath}`, request),
+        fetch(`${fabricMeta}/installer`, request)
+      ]);
+      if (!loaders.ok || !installers.ok) return null;
+      const availableLoaders = await loaders.json() as Array<{ loader: FabricVersion }>;
+      const availableInstallers = await installers.json() as FabricVersion[];
+      const loader = availableLoaders.find((entry) => entry.loader.stable)?.loader.version;
+      const installer = availableInstallers.find((entry) => entry.stable)?.version;
+      if (!loader || !installer) return null;
+      return `${fabricMeta}/loader/${versionPath}/${encodeURIComponent(loader)}/${encodeURIComponent(installer)}/server/jar`;
     }
     return null;
   }

@@ -56,25 +56,13 @@ export class TaskScheduler {
       if (currentHhMm === userCfg.backup_time) {
         if (botCfg.last_auto_backup !== todayStr) {
           logger.info(`TaskScheduler: Triggering daily automated backup for ${todayStr}...`);
-          await this.configService.updateBotConfig((draft) => {
-            draft.last_auto_backup = todayStr;
-          });
-
-          await this.backupService.createBackup(undefined, {
-            onBeforeSave: async () => {
-              if (await this.minecraftService.getStatus().then((s) => s.isRunning)) {
-                await this.minecraftService.sendCommand("save-off");
-                await this.minecraftService.sendCommand("save-all");
-              }
-            },
-            onAfterSave: async () => {
-              if (await this.minecraftService.getStatus().then((s) => s.isRunning)) {
-                await this.minecraftService.sendCommand("save-on");
-              }
-            },
-          });
-
-          ranBackup = true;
+          const result = await this.backupService.createBackup();
+          if (result.success) {
+            await this.configService.updateBotConfig((draft) => {
+              draft.last_auto_backup = todayStr;
+            });
+            ranBackup = true;
+          }
         }
       }
 

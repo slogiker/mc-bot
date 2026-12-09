@@ -1,6 +1,6 @@
 import { EventEmitter } from "events";
 import { IServerManager, ServerOperationResult } from "./server-interface";
-import { RconService, RconResult } from "./rcon.service";
+import { IRconService, RconResult } from "./rcon.service";
 import { LogDispatcher } from "./log-dispatcher";
 import { IConfigService } from "../config/types";
 import { logger } from "../core/logger";
@@ -16,37 +16,44 @@ export interface MinecraftServerStatus {
 export class MinecraftService extends EventEmitter {
   private crashCheckInterval: NodeJS.Timeout | null = null;
   private restartAttempts = 0;
+  private operation: string | null = null;
 
   constructor(
     private readonly serverManager: IServerManager,
-    private readonly rconService: RconService,
+    private readonly rconService: IRconService,
     private readonly logDispatcher: LogDispatcher,
-    private readonly configService: IConfigService
+    private readonly configService: IConfigService,
+    private readonly beforeLaunch?: () => Promise<void>
   ) {
     super();
   }
 
   async start(isAutoRestart = false): Promise<ServerOperationResult> {
-    const res = await this.serverManager.start();
-    if (res.success) {
-      if (!isAutoRestart) {
-        this.restartAttempts = 0;
+    return this.runOperation("start", async () => {
+      await this.beforeLaunch?.();
+      const res = await this.serverManager.start();
+      if (res.success) {
+        if (!isAutoRestart) {
+          this.restartAttempts = 0;
+        }
+        await this.logDispatcher.start();
+        this.emit("server:started");
       }
-      await this.logDispatcher.start();
-      this.emit("server:started");
-    }
-    return res;
+      return res;
+    });
   }
 
   async stop(): Promise<ServerOperationResult> {
-    await this.rconService.disconnect();
-    const res = await this.serverManager.stop();
-    if (res.success) {
-      this.restartAttempts = 0;
-      await this.logDispatcher.stop();
-      this.emit("server:stopped");
-    }
-    return res;
+    return this.runOperation("stop", async () => {
+      await this.rconService.disconnect();
+      const res = await this.serverManager.stop();
+      if (res.success) {
+        this.restartAttempts = 0;
+        await this.logDispatcher.stop();
+        this.emit("server:stopped");
+      }
+      return res;
+    });
   }
 
   async isRunning(): Promise<boolean> {
@@ -54,12 +61,14 @@ export class MinecraftService extends EventEmitter {
   }
 
   async emergencyStop(): Promise<ServerOperationResult> {
-    await this.rconService.disconnect();
-    const res = await this.serverManager.emergencyStop();
-    await this.logDispatcher.stop();
-    this.restartAttempts = 0;
-    this.emit("server:emergency-stopped");
-    return res;
+    return this.runOperation("emergencyStop", async () => {
+      await this.rconService.disconnect();
+      const res = await this.serverManager.emergencyStop();
+      await this.logDispatcher.stop();
+      this.restartAttempts = 0;
+      this.emit("server:emergency-stopped");
+      return res;
+    });
   }
 
   async kill(): Promise<ServerOperationResult> {
@@ -67,14 +76,29 @@ export class MinecraftService extends EventEmitter {
   }
 
   async restart(): Promise<ServerOperationResult> {
-    await this.rconService.disconnect();
-    const res = await this.serverManager.restart();
-    if (res.success) {
-      this.restartAttempts = 0;
-      await this.logDispatcher.start();
-      this.emit("server:restarted");
+    return this.runOperation("restart", async () => {
+      await this.beforeLaunch?.();
+      await this.rconService.disconnect();
+      const res = await this.serverManager.restart();
+      if (res.success) {
+        this.restartAttempts = 0;
+        await this.logDispatcher.start();
+        this.emit("server:restarted");
+      }
+      return res;
+    });
+  }
+
+  private async runOperation(name: string, operation: () => Promise<ServerOperationResult>): Promise<ServerOperationResult> {
+    if (this.operation) {
+      return { success: false, message: `Minecraft is already handling a ${this.operation} operation.` };
     }
-    return res;
+    this.operation = name;
+    try {
+      return await operation();
+    } finally {
+      this.operation = null;
+    }
   }
 
   async sendCommand(command: string): Promise<RconResult> {
@@ -94,8 +118,12 @@ export class MinecraftService extends EventEmitter {
     }
 
     // Fallback to console input (send-keys)
-    await this.serverManager.sendCommand(command);
-    return { success: true, response: "Command dispatched to server console." };
+    try {
+      await this.serverManager.sendCommand(command);
+      return { success: true, response: "Command dispatched to server console." };
+    } catch (error) {
+      return { success: false, response: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   async getStatus(): Promise<MinecraftServerStatus> {
@@ -129,7 +157,7 @@ export class MinecraftService extends EventEmitter {
 
     logger.info(`MinecraftService: Starting crash monitor (${intervalMs / 1000}s check interval)...`);
     this.crashCheckInterval = setInterval(async () => {
-      await this.checkCrashState();
+      await this.checkCrashState().catch((error) => logger.error("Minecraft crash check failed:", error));
     }, intervalMs);
   }
 
@@ -145,7 +173,7 @@ export class MinecraftService extends EventEmitter {
     const isRunning = await this.serverManager.isRunning();
     const isIntentionallyStopped = await this.serverManager.isIntentionallyStopped();
 
-    if (!isRunning && !isIntentionallyStopped) {
+    if (!this.operation && !isRunning && !isIntentionallyStopped) {
       logger.warn("MinecraftService: Server process died unexpectedly! Crash detected.");
       const maxRetries = this.configService.getUserConfig().max_auto_restarts;
 

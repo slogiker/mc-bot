@@ -1,8 +1,10 @@
+import { BotDatabase } from "./storage/bot-database";
 import dotenv from "dotenv";
-import fs from "fs/promises";
-import path from "path";
 import { Client, GatewayIntentBits, TextChannel } from "discord.js";
 import { Rcon } from "rcon-client";
+import { ConfigService } from "./config";
+import { TmuxServerManager } from "./minecraft/tmux-server.manager";
+import { archiveWorld } from "./minecraft/world-archive";
 import { logger } from "./core/logger";
 
 dotenv.config();
@@ -30,15 +32,12 @@ async function handleNotify(message: string): Promise<void> {
     return;
   }
 
-  let channelId: string | null = null;
-  const configPath = path.join(process.cwd(), "data", "bot_config.json");
-  try {
-    const raw = await fs.readFile(configPath, "utf-8");
-    const parsed = JSON.parse(raw);
-    channelId = parsed.debug_channel_id || parsed.command_channel_id || null;
-  } catch {
-    // Config not yet populated or missing
-  }
+  const database = new BotDatabase(process.cwd());
+  const config = new ConfigService(process.cwd(), database);
+  const channelId = await config.init().then(() => {
+    const bot = config.getBotConfig();
+    return bot.debug_channel_id || bot.command_channel_id;
+  }).finally(() => database.close());
 
   if (!channelId) {
     logger.warn("Cannot send Discord notification: No debug or command channel configured.");
@@ -79,7 +78,30 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log("Usage: node dist/cli.js --rcon <cmd> | --notify <message>");
+  if (args[0] === "--archive-world" || args[0] === "--resume-on-start") {
+    const database = new BotDatabase(process.cwd());
+    try {
+      const config = new ConfigService(process.cwd(), database);
+      await config.init();
+      if (args[0] === "--resume-on-start") {
+        await config.updateBotConfig((draft) => {
+          draft.update_restart_pending = "restart";
+        });
+        return;
+      }
+
+      if (await new TmuxServerManager(config).isRunning()) {
+        throw new Error("Stop Minecraft before archiving the world.");
+      }
+      const archive = await archiveWorld(config.getBotConfig().server_directory, await config.getWorldFolder());
+      console.log(`World archived at ${archive}`);
+      return;
+    } finally {
+      database.close();
+    }
+  }
+
+  console.log("Usage: node dist/cli.js --rcon <cmd> | --notify <message> | --resume-on-start | --archive-world");
 }
 
 if (require.main === module) {
