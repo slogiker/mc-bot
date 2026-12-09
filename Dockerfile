@@ -1,18 +1,28 @@
 # Minecraft Discord Bot Dockerfile
-# Python 3.11 + Java 21 + tmux + Playit
+# Node.js 24 LTS + Java 21 + tmux + Playit.gg
 
-FROM python:3.11-slim
+# --- Stage 1: Build TypeScript ---
+FROM node:24-bookworm-slim AS builder
 
-# Default Java version (e.g., 8, 11, 17, 21, 25). Can be overridden via --build-arg JAVA_VERSION=...
+WORKDIR /app
+COPY package*.json tsconfig.json ./
+RUN npm ci
+COPY src/ ./src/
+RUN npm run build
+
+# --- Stage 2: Production Runner ---
+FROM node:24-bookworm-slim AS runner
+
+# Default Java version (e.g., 8, 17, 21, 25). Can be overridden via --build-arg JAVA_VERSION=...
 ARG JAVA_VERSION=21
 
 LABEL maintainer="Marjan Ceh"
-LABEL description="Minecraft Discord Bot with customizable Java and Playit.gg"
+LABEL description="Minecraft Discord Bot with customizable Java and Playit.gg (Node.js LTS)"
 
 # Create directory for man pages and apt keyrings
 RUN mkdir -p /usr/share/man/man1 /etc/apt/keyrings
 
-# Install core utilities, Eclipse Adoptium repository, and specified Java version
+# Install core utilities, Eclipse Adoptium repository, NAS backup tools, and specified Java version
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     jq \
@@ -23,6 +33,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     wget \
     tar \
     gzip \
+    zstd \
+    rsync \
+    openssh-client \
     && wget -qO - https://packages.adoptium.net/artifactory/api/gpg/key/public | gpg --dearmor -o /etc/apt/keyrings/adoptium.gpg \
     && echo "deb [signed-by=/etc/apt/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb bookworm main" > /etc/apt/sources.list.d/adoptium.list \
     && apt-get update \
@@ -47,24 +60,21 @@ RUN ARCH=$(uname -m) && \
 
 WORKDIR /app
 
-ENV PYTHONUNBUFFERED=1
-ENV PYTHONIOENCODING=utf-8
+ENV NODE_ENV=production
 
 # Add non-root user for security
 RUN groupadd -r bot && useradd -r -g bot -d /app bot
 
-# Install Python dependencies first - layer is cached unless requirements.txt changes
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Install production dependencies only
+COPY package*.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 
 # Create runtime directories and set permissions before copying source
 RUN mkdir -p /app/mc-server /app/backups /app/logs /app/data /app/data/jre \
     && chown -R bot:bot /app
 
-# Copy bot source - only these layers rebuild on code changes
-COPY --chown=bot:bot bot.py .
-COPY --chown=bot:bot cogs/ ./cogs/
-COPY --chown=bot:bot src/ ./src/
+# Copy compiled artifacts from builder stage
+COPY --chown=bot:bot --from=builder /app/dist ./dist
 
 # Switch to non-root user
 USER bot
@@ -72,4 +82,4 @@ USER bot
 EXPOSE 25565
 EXPOSE 24454/udp
 
-CMD ["python", "bot.py"]
+CMD ["node", "dist/index.js"]

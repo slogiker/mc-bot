@@ -14,7 +14,7 @@ x-base: &base
       max-size: "50m"
       max-file: "3"
   healthcheck:
-    test: ["CMD-SHELL", "pgrep -f 'python bot.py' > /dev/null || exit 1"]
+    test: ["CMD-SHELL", "pgrep -f 'dist/index.js' > /dev/null || exit 1"]
     interval: 30s
     timeout: 10s
     retries: 3
@@ -24,8 +24,13 @@ x-base: &base
   ports:
     - "25565:25565"
     - "24454:24454/udp"
+    - "127.0.0.1:${API_PORT:-3000}:${API_PORT:-3000}"
+  environment:
+    API_HOST: "0.0.0.0"
+    API_PORT: "${API_PORT:-3000}"
   env_file:
-    - .env
+    - path: .env
+      required: false
   mem_limit: 8g
   tty: true
   stdin_open: true
@@ -33,7 +38,7 @@ x-base: &base
     - no-new-privileges:true
 
 services:
-  # Production - source files baked into the image
+  # Production: compiled dist baked into the image
   mc-bot:
     <<: *base
     volumes:
@@ -45,7 +50,7 @@ services:
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
 
-  # Dev - source files mounted live, no rebuild needed for code changes
+  # Dev: dist mounted live from host build, fast restart
   # Usage: docker compose --profile dev up --build
   mc-bot-dev:
     <<: *base
@@ -57,8 +62,6 @@ services:
       - ./logs:/app/logs
       - ./data:/app/data
       - ./.env:/app/.env:ro
-      - ./bot.py:/app/bot.py:ro
-      - ./cogs:/app/cogs:ro
-      - ./src:/app/src:ro
+      - ./dist:/app/dist:ro
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro

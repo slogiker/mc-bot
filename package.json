@@ -1,0 +1,41 @@
+{
+  "name": "mc-bot",
+  "version": "4.0.0",
+  "description": "Discord-powered Minecraft server manager in Node.js and TypeScript",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "predev": "npm run build",
+    "dev": "tsx src/index.ts",
+    "test": "vitest run",
+    "test:vanilla": "tsx tests/live/minecraft-smoke.ts",
+    "test:fabric": "tsx tests/live/minecraft-smoke.ts --fabric",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "minecraft",
+    "discord-bot",
+    "typescript",
+    "docker"
+  ],
+  "author": "slogiker - Daniel Plibersek",
+  "license": "MIT",
+  "dependencies": {
+    "discord.js": "^14.27.0",
+    "dotenv": "^16.4.7",
+    "prismarine-nbt": "^2.7.0",
+    "rcon-client": "^4.2.5",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.7"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

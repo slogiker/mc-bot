@@ -1,62 +1,30 @@
-# Installation & Setup
+# Install MC-Bot v4
 
-MC-Bot is designed to be easily deployable on most Linux environments using Docker and a universal shell script. It also features a highly advanced, resumable Windows installer.
+## Requirements
 
-## 📋 Requirements
-- **OS**: Linux (Ubuntu, Debian, CentOS, Arch, Alpine, etc.) or Windows (via WSL2).
-- **Architecture**: `amd64` or `arm64` (Raspberry Pi supported).
-- **Dependencies**: `docker`, `docker-compose`, `curl`, `git`.
-- **Resources**: 
-    - RAM: 2GB+ (depending on Minecraft world size).
-    - Disk: 5GB+ (for backups and Docker images).
+- Docker Engine and Docker Compose for the standard deployment.
+- A Discord bot application invited to the intended guild with the `bot` and `applications.commands` scopes. Enable the gateway intents listed in the [README](../../README.md).
+- A Java runtime compatible with your chosen Minecraft version. Set `JAVA_VERSION` before building the image if the default is unsuitable. Minecraft 26.4, including Fabric 26.4, uses Java 25. For Docker, set `JAVA_VERSION=25` in `.env` and rebuild before installation.
+- A Minecraft server directory with enough free space for the world and backups. On an upgrade, stop writing to the world before making a copy of it.
 
-## 🚀 Linux / macOS / Standard WSL (Automated)
+## First launch
 
-1.  **Clone the Repo**:
-    ```bash
-    git clone https://github.com/your-repo/mc-bot.git
-    cd mc-bot
-    ```
+1. Clone the repository and copy `.env.example` to `.env`.
+2. Fill in the Discord bot token and RCON password. Use a unique value for RCON. Leave RCON accessible only to the bot.
+3. Set `DISCORD_FULL_COMMANDS=true` to enable setup. To enable the dashboard, generate an operator key, for example with `openssl rand -hex 32`, and set `ADMIN_API_KEY` to that value.
+4. Run `docker compose up -d --build mc-bot` and check `docker compose logs -f mc-bot`.
+5. In Discord, run `/setup channels` and then `/setup install` with the platform and version. For the latest stable Fabric release, select `type:fabric` and enter `version:latest`. Fill in optional Java and world settings as needed.
+6. Run `/start` from Discord or the owner dashboard. Confirm that the Minecraft console reports the server is ready and verify a Minecraft client can connect.
+7. Set `DISCORD_FULL_COMMANDS=false` and recreate the container to show the seven-command everyday menu.
 
-2.  **Run the Installer**:
-    ```bash
-    chmod +x install/install.sh
-    ./install/install.sh
-    ```
-    The installer will auto-detect your OS and install missing dependencies, prompt for your `BOT_TOKEN`, and auto-generate a secure `RCON_PASSWORD`.
+## Owner dashboard
 
-## 🪟 Windows (install.bat)
+Open `http://127.0.0.1:3000` on the host. Enter the key from `ADMIN_API_KEY`. To connect from another computer through the host’s SSH service, run `ssh -L 3000:127.0.0.1:3000 user@server` and open that URL on your computer. Substitute your configured `API_PORT` when needed.
 
-The `install/install.bat` is a sophisticated, 8-step resumable installer that automates the setup of an isolated WSL2 environment.
+The dashboard is designed for local operator access. The default Compose mapping publishes to host loopback. Keep the dashboard and RCON outside the Minecraft port forward and Playit tunnel.
 
-| Step | Operation | Details |
-| :--- | :--- | :--- |
-| **1** | **System Check** | Admin elevation check, Windows build verification (>=19041), and virtualization check. |
-| **2** | **Docker Detection** | Detects Docker Desktop. If missing, offers to install WSL + Docker Engine. |
-| **3** | **WSL Installation** | Installs WSL2 components. Sets a `RunOnce` registry key to resume after reboot. |
-| **4** | **Distro Import** | Imports a minimal Ubuntu 22.04 rootfs as a dedicated `MCBot` instance. |
-| **5** | **User Creation** | Creates the `mc-bot` user non-interactively and generates credentials. |
-| **6** | **Engine Setup** | Runs `wsl_docker_setup.sh` inside the instance to install Docker Engine. |
-| **7** | **Config Prompt** | Prompts for Discord Token and RCON password; writes the `.env` file. |
-| **8** | **Launch** | Executes `docker compose up -d --build` to start the bot. |
+## Existing worlds
 
-**Resume Logic**: Every step is persisted to the Windows Registry. If a reboot is required (e.g., after Step 3), the script resumes automatically upon login.
+Back up `mc-server/`, `data/`, `backups/`, and `.env` separately. Reproduce the intended upgrade on a copy. Note the world folder configured by `level-name`, the Java version, the platform, and any plugins or mods. Preserve those values and verify the resulting configuration before starting the world under v4. Review the [v4 acceptance checklist](../../V4-MILESTONE.md) for migration steps that have been verified and work still pending.
 
-## 🌐 Networking & Tunneling (Playit.gg)
-
-MC-Bot integrates **Playit.gg** for automated tunneling.
-- **Automated Provisioning**: The bot can programmatically create tunnels via the Playit Legacy API.
-- **Version 1.0.10**: Standardized version used to ensure stability and compatibility with API calls.
-- **Auto-IP Capture**: Once the tunnel is active, the bot scrapes the public IP from the Playit logs and updates the `#server-information` channel automatically.
-
-## ⚠️ Restricted Environments (School/Work Servers)
-In environments without sudo or package managers:
-1.  **Manual Binary Placement**: Manually place the `playit` binary in `/usr/local/bin` if the script cannot download it.
-2.  **Docker Pre-install**: Ensure the administrator has already enabled the Docker daemon.
-3.  **Local Pip**: Use `pip install -r requirements.txt --user` to avoid permission issues with global site-packages.
-
-## 🛠️ Makefile Shortcuts
-- `make build`: Rebuild the Docker image.
-- `make up`: Start the bot in detached mode.
-- `make logs`: Follow the combined bot and Minecraft logs.
-- `make test`: Executes the 68-test suite in an isolated container.
+To roll back, stop the v4 container and restore your copied configuration, image, and world data before starting the older deployment. An older Minecraft version can reject a world saved by a newer version.

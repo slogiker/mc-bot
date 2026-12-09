@@ -1,0 +1,445 @@
+/// <reference lib="dom" />
+
+((): void => {
+  interface ServerStatus {
+    status: "online" | "offline";
+    ip: string | null;
+    installed_version: string;
+    installed_platform: string;
+    ram_allocated: string;
+    active_players: string[];
+    player_count: number;
+  }
+
+  interface BackupHistory {
+    backups: Array<{ filename: string; createdAt?: string; sizeBytes?: number; type: string }>;
+  }
+
+  interface PlayerStats {
+    username: string;
+    rawStatsFound: boolean;
+    playTimeHours: number;
+    deaths: number;
+    mobKills: number;
+    playerKills: number;
+    blocksMined: number;
+    jumps: number;
+    live?: {
+      sampledAt: string;
+      deaths: number | null;
+      totalKills: number | null;
+      playTimeTicks: number | null;
+    } | null;
+  }
+
+  interface SavedItem {
+    id: string;
+    slot: number;
+    count: number;
+    data?: unknown;
+  }
+
+  interface SavedInventory {
+    savedAt: string;
+    inventory: SavedItem[];
+    enderChest: SavedItem[];
+  }
+
+  interface DashboardSettings {
+    java_ram_min: string;
+    java_ram_max: string;
+    backup_time: string;
+    restart_time: string;
+    backup_keep_days: number;
+    custom_ip: string | null;
+    telemetry_objectives: {
+      deaths?: string;
+      totalKills?: string;
+      playTimeTicks?: string;
+    };
+  }
+
+  const settingIds = ["java_ram_min", "java_ram_max", "backup_time", "restart_time", "backup_keep_days", "custom_ip"] as const;
+
+  interface WorldRegion {
+    dimension: string;
+    regionX: number;
+    regionZ: number;
+    saved: number[];
+  }
+
+  const element = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+  const notice = element("notice");
+  const controls = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-action]"));
+  const navigation = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-view]"));
+  const views = Array.from(document.querySelectorAll<HTMLElement>("[data-panel]"));
+  let key = "";
+  let status: ServerStatus | undefined;
+  let unlocked = false;
+  let working = false;
+  let generation = 0;
+  let currentRegion: WorldRegion | undefined;
+
+  async function request<T>(pathname: string, method = "GET", body?: unknown): Promise<T> {
+    const currentGeneration = generation;
+    const response = await fetch(pathname, {
+      method,
+      headers: {
+        Authorization: "Bearer " + key,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" })
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(method === "GET" ? 20_000 : 90_000)
+    });
+    if (currentGeneration !== generation) throw new Error("Session closed.");
+    if (response.status === 401) {
+      lock();
+      notice.textContent = "Enter a valid operator key.";
+      throw new Error(notice.textContent);
+    }
+    const data = await response.json() as { message?: string; error?: string };
+    if (!response.ok) throw new Error(data.message || data.error || "Request failed.");
+    return data as T;
+  }
+
+  function showView(name: string): void {
+    for (const button of navigation) {
+      if (button.dataset.view === name) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    }
+    for (const view of views) view.hidden = view.dataset.panel !== name;
+  }
+
+  function lock(): void {
+    generation++;
+    key = "";
+    unlocked = false;
+    status = undefined;
+    currentRegion = undefined;
+    const canvas = element<HTMLCanvasElement>("chunk-grid");
+    canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+    element("region-details").textContent = "";
+    element<HTMLFormElement>("settings-form").reset();
+    element("unlock").hidden = false;
+    element("dashboard").hidden = true;
+    element("toolbar").hidden = true;
+    for (const id of ["server", "players", "backups", "stats-result", "inventory-list", "ender-chest", "inventory-status", "chunk-coordinates"]) element(id).replaceChildren();
+    for (const id of ["status-pill", "player-count", "join-address", "software", "last-refresh"]) {
+      element(id).textContent = "";
+    }
+    element<HTMLInputElement>("key").value = "";
+    element<HTMLInputElement>("username").value = "";
+    notice.textContent = "";
+    showView("overview");
+    element<HTMLInputElement>("key").focus();
+  }
+
+  function setControls(): void {
+    for (const button of controls) {
+      const action = button.dataset.action;
+      button.disabled = working || !status || (action === "start" ? status.status === "online" : status.status === "offline");
+    }
+    for (const button of navigation) button.disabled = working;
+    for (const id of ["refresh", "unlock-button", "stats-submit", "region-submit", "settings-submit", "backup-create"]) {
+      element<HTMLButtonElement>(id).disabled = working;
+    }
+  }
+
+  function list(target: string, items: HTMLElement[], empty: string): void {
+    if (!items.length) {
+      const row = document.createElement("li");
+      row.className = "empty";
+      row.textContent = empty;
+      items.push(row);
+    }
+    element(target).replaceChildren(...items);
+  }
+
+  function details(target: string, fields: Array<[string, string | number]>): void {
+    element(target).replaceChildren(...fields.flatMap(([label, value]) => {
+      const term = document.createElement("dt");
+      const detail = document.createElement("dd");
+      term.textContent = label;
+      detail.textContent = String(value);
+      return [term, detail];
+    }));
+  }
+
+  function showStatus(next: ServerStatus): void {
+    status = next;
+    const online = next.status === "online";
+    const version = next.installed_version === "not_installed" ? "Version unavailable" : next.installed_version;
+    const pill = element("status-pill");
+    pill.textContent = online ? "Online" : "Offline";
+    pill.dataset.state = next.status;
+    element("player-count").textContent = String(next.player_count);
+    element("join-address").textContent = next.ip || "Unavailable";
+    element("software").textContent = next.installed_platform + " · " + version;
+    details("server", [
+      ["Platform", next.installed_platform],
+      ["Minecraft version", version],
+      ["Java heap", next.ram_allocated]
+    ]);
+
+    list("players", next.active_players.map((name) => {
+      const row = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "player-button";
+      button.textContent = name;
+      button.addEventListener("click", () => {
+        element<HTMLInputElement>("username").value = name;
+        element<HTMLFormElement>("stats").requestSubmit();
+      });
+      row.append(button);
+      return row;
+    }), online ? "No players reported." : "Minecraft is offline.");
+    element("last-refresh").textContent = "Updated " + new Date().toLocaleTimeString();
+    setControls();
+  }
+
+  async function refreshBackups(): Promise<void> {
+    const { backups } = await request<BackupHistory>("/api/backups");
+    list("backups", backups.map((backup) => {
+      const row = document.createElement("li");
+      const name = document.createElement("strong");
+      const metadata = document.createElement("span");
+      name.textContent = backup.filename;
+      metadata.className = "muted";
+      const size = backup.sizeBytes == null ? "" : (backup.sizeBytes / 1024 / 1024).toFixed(1) + " MiB";
+      const date = backup.createdAt ? new Date(backup.createdAt).toLocaleString() : "";
+      metadata.textContent = [backup.type === "auto" ? "Scheduled" : "Manual", size, date].filter(Boolean).join(" · ");
+      row.append(name, metadata);
+      return row;
+    }), "No backups have been recorded.");
+  }
+
+  async function refreshRegion(): Promise<void> {
+    const dimension = element<HTMLSelectElement>("dimension").value;
+    const x = element<HTMLInputElement>("region-x").value;
+    const z = element<HTMLInputElement>("region-z").value;
+    const params = new URLSearchParams({ dimension, x, z });
+    const region = await request<WorldRegion>("/api/world/region?" + params);
+    const canvas = element<HTMLCanvasElement>("chunk-grid");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("The browser could not draw the chunk grid.");
+    currentRegion = region;
+    const size = canvas.width / 32;
+
+    context.fillStyle = "#0e1511";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#74b589";
+    for (const slot of region.saved) {
+      context.fillRect((slot % 32) * size, Math.floor(slot / 32) * size, size - 1, size - 1);
+    }
+    context.strokeStyle = "#273a2e";
+    context.beginPath();
+    for (let i = 0; i <= 32; i++) {
+      const line = i * size - 0.5;
+      context.moveTo(line, 0);
+      context.lineTo(line, canvas.height);
+      context.moveTo(0, line);
+      context.lineTo(canvas.width, line);
+    }
+    context.stroke();
+    element("region-details").textContent = region.saved.length + " of 1,024 chunks saved";
+  }
+
+  function showSettings(settings: DashboardSettings): void {
+    for (const id of settingIds) {
+      element<HTMLInputElement>(id).value = String(settings[id] ?? "");
+    }
+    element<HTMLInputElement>("telemetry-deaths").value = settings.telemetry_objectives.deaths ?? "";
+    element<HTMLInputElement>("telemetry-kills").value = settings.telemetry_objectives.totalKills ?? "";
+    element<HTMLInputElement>("telemetry-playtime").value = settings.telemetry_objectives.playTimeTicks ?? "";
+  }
+
+  async function refreshSettings(): Promise<void> {
+    showSettings(await request<DashboardSettings>("/api/settings"));
+  }
+
+  async function refresh(): Promise<void> {
+    showStatus(await request<ServerStatus>("/api/status"));
+    if (!unlocked) {
+      unlocked = true;
+      element("unlock").hidden = true;
+      element("dashboard").hidden = false;
+      element("toolbar").hidden = false;
+      element("view-overview").focus();
+    }
+    if (element("view-backups").getAttribute("aria-current")) await refreshBackups();
+    if (element("view-world").getAttribute("aria-current")) await refreshRegion();
+    if (element("view-settings").getAttribute("aria-current")) await refreshSettings();
+  }
+
+  async function run(task: () => Promise<string | void>, showProgress = true): Promise<void> {
+    if (working) return;
+    working = true;
+    const currentGeneration = generation;
+    setControls();
+    if (showProgress) notice.textContent = "Working…";
+    try {
+      const message = await task();
+      if (generation === currentGeneration && (showProgress || message)) notice.textContent = message || "";
+    } catch (error) {
+      if (generation === currentGeneration) notice.textContent = error instanceof Error ? error.message : "Request failed.";
+    } finally {
+      working = false;
+      setControls();
+    }
+  }
+
+  element<HTMLFormElement>("unlock").addEventListener("submit", (event) => {
+    event.preventDefault();
+    key = element<HTMLInputElement>("key").value.trim();
+    element<HTMLInputElement>("key").value = "";
+    void run(refresh);
+  });
+  element("refresh").addEventListener("click", () => void run(refresh));
+  element("lock").addEventListener("click", lock);
+
+  for (const button of navigation) {
+    button.addEventListener("click", () => {
+      showView(button.dataset.view || "overview");
+      if (button.dataset.view === "backups") void run(refreshBackups);
+      if (button.dataset.view === "world") void run(refreshRegion);
+      if (button.dataset.view === "settings") void run(refreshSettings);
+    });
+  }
+
+  for (const button of controls) {
+    button.addEventListener("click", () => {
+      const action = button.dataset.action;
+      if (!action || (action !== "start" && !window.confirm(action === "stop"
+        ? "Stop the Minecraft server?"
+        : "Restart the Minecraft server?"))) return;
+      void run(async () => {
+        const result = await request<{ message: string }>("/api/server/" + action, "POST");
+        await refresh();
+        return result.message;
+      });
+    });
+  }
+
+  function inventoryRows(items: SavedItem[]): HTMLElement[] {
+    return items.map((item) => {
+      const row = document.createElement("li");
+      const summary = document.createElement("strong");
+      summary.textContent = item.count + " × " + item.id;
+      const slot = document.createElement("span");
+      slot.className = "muted";
+      const namedSlots: Record<number, string> = { "-106": "Offhand", 100: "Boots", 101: "Leggings", 102: "Chestplate", 103: "Helmet" };
+      slot.textContent = namedSlots[item.slot] || "Slot " + item.slot;
+      row.append(summary, slot);
+      if (item.data) {
+        const details = document.createElement("details");
+        const label = document.createElement("summary");
+        const tags = document.createElement("pre");
+        label.textContent = "Item NBT";
+        tags.textContent = JSON.stringify(item.data, null, 2);
+        details.append(label, tags);
+        row.append(details);
+      }
+      return row;
+    });
+  }
+
+  element<HTMLFormElement>("stats").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const username = element<HTMLInputElement>("username").value;
+    for (const id of ["stats-result", "inventory-list", "ender-chest", "inventory-status"]) element(id).replaceChildren();
+    void run(async () => {
+      const playerPath = "/api/players/" + encodeURIComponent(username);
+      const [stats, items] = await Promise.allSettled([
+        request<PlayerStats>(playerPath + "/stats"),
+        request<SavedInventory>(playerPath + "/inventory")
+      ]);
+      if (!unlocked) return;
+      if (stats.status === "fulfilled") {
+        const player = stats.value;
+        const fields: Array<[string, string | number]> = player.rawStatsFound ? [
+          ["Player", player.username],
+          ["Playtime", player.playTimeHours + " hours"],
+          ["Deaths", player.deaths],
+          ["Mob kills", player.mobKills],
+          ["Player kills", player.playerKills],
+          ["Blocks mined", player.blocksMined],
+          ["Jumps", player.jumps]
+        ] : [["Player", username], ["Saved stats", "Unavailable"]];
+        if (player.live) {
+          const { sampledAt, deaths, totalKills, playTimeTicks } = player.live;
+          fields.push(["Live scoreboard sample", new Date(sampledAt).toLocaleTimeString()]);
+          if (deaths !== null) fields.push(["Tracked deaths", deaths]);
+          if (totalKills !== null) fields.push(["Tracked total kills", totalKills]);
+          if (playTimeTicks !== null) fields.push(["Tracked playtime", (playTimeTicks / 72_000).toFixed(1) + " hours"]);
+        }
+        details("stats-result", fields);
+      } else {
+        details("stats-result", [["Player", username], ["Stats", "Unavailable"]]);
+      }
+      if (items.status === "fulfilled") {
+        const snapshot = items.value;
+        element("inventory-status").textContent = "Saved " + new Date(snapshot.savedAt).toLocaleString();
+        list("inventory-list", inventoryRows(snapshot.inventory), "Inventory is empty.");
+        list("ender-chest", inventoryRows(snapshot.enderChest), "Ender Chest is empty.");
+      } else {
+        element("inventory-status").textContent = items.reason instanceof Error
+          ? items.reason.message
+          : "Saved inventory is unavailable.";
+      }
+    });
+  });
+
+  element<HTMLFormElement>("region-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    void run(refreshRegion);
+  });
+  const canvas = element<HTMLCanvasElement>("chunk-grid");
+  canvas.addEventListener("pointermove", (event) => {
+    if (!currentRegion) return;
+    const boundary = canvas.getBoundingClientRect();
+    const x = Math.floor((event.clientX - boundary.left) / boundary.width * 32);
+    const z = Math.floor((event.clientY - boundary.top) / boundary.height * 32);
+    const chunkX = currentRegion.regionX * 32 + x;
+    const chunkZ = currentRegion.regionZ * 32 + z;
+    element("chunk-coordinates").textContent = "Chunk " + chunkX + ", " + chunkZ
+      + " · Block " + chunkX * 16 + ", " + chunkZ * 16;
+  });
+
+  element<HTMLFormElement>("settings-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const getValue = (id: string) => element<HTMLInputElement>(id).value.trim();
+    const settings: DashboardSettings = {
+      java_ram_min: getValue("java_ram_min").toUpperCase(),
+      java_ram_max: getValue("java_ram_max").toUpperCase(),
+      backup_time: getValue("backup_time"),
+      restart_time: getValue("restart_time"),
+      backup_keep_days: Number(getValue("backup_keep_days")),
+      custom_ip: getValue("custom_ip") || null,
+      telemetry_objectives: {
+        deaths: getValue("telemetry-deaths") || undefined,
+        totalKills: getValue("telemetry-kills") || undefined,
+        playTimeTicks: getValue("telemetry-playtime") || undefined
+      }
+    };
+    void run(async () => {
+      showSettings(await request<DashboardSettings>("/api/settings", "PATCH", settings));
+      return "Settings saved. Heap changes take effect after Minecraft restarts.";
+    });
+  });
+
+  element("backup-create").addEventListener("click", () => void run(async () => {
+    const backup = await request<{ filename: string }>("/api/backups", "POST", { name: "dashboard" });
+    await refreshBackups();
+    return "Backup created. " + backup.filename;
+  }));
+
+  window.setInterval(() => {
+    if (!unlocked || document.hidden) return;
+    void run(async () => {
+      showStatus(await request<ServerStatus>("/api/status"));
+      if (element("view-world").getAttribute("aria-current") && currentRegion) await refreshRegion();
+    }, false);
+  }, 15_000);
+})();

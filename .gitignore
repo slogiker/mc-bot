@@ -20,6 +20,7 @@ LICENSE
 .env
 *.env
 .env.*
+!.env.example
 
 # --- Python ---
 __pycache__/
@@ -34,6 +35,12 @@ venv/
 env/
 ENV/
 .venv
+
+# --- Node.js ---
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
 
 # --- Local Workspace & IDE ---
 .vscode/
@@ -51,10 +58,10 @@ Thumbs.db
 desktop.ini
 
 # --- Runtime Data (Volume Mounted) ---
-mc-server/
-backups/
-logs/
-data/*
+/mc-server/
+/backups/
+/logs/
+/data/*
 !data/user_config.json
 !data/bot_config.json
 bot_state.json

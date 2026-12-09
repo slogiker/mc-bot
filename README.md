@@ -1,160 +1,48 @@
-# 🎮 MC-Bot `v3.2.0`
+# MC-Bot v4
 
-> **A Discord-powered Minecraft server manager that runs entirely inside Docker.**
+MC-Bot manages a Minecraft Java server from a lightweight, host-local dashboard and Discord. The bot, web client, maintenance CLI, and test suite use TypeScript. The standard deployment runs Node.js 24 and Minecraft in Docker.
 
-MC-Bot lets you and your friends manage a full Minecraft Java server from Discord — no SSH, no port forwarding, no technical knowledge required. Just clone, run the installer, and type `/setup` in Discord.
+## What you can do
 
----
+- **Overview:** Start, stop, and restart Minecraft. See the server version, configured Java heap, join address, and player count.
+- **Players:** See who is online and inspect saved statistics, inventory, armor, offhand, Ender Chest, and item NBT. The inspector is read-only.
+- **World:** Browse saved Anvil chunks by dimension and region. The grid updates as Minecraft saves the world.
+- **Backups:** Run a manual backup and see archive history. Set daily backup time and retention in Settings.
+- **Settings:** Change Java heap, daily restart time, backup scheduling, and the join address override.
+- **Discord:** Use `/start`, `/stop`, `/restart`, `/status`, `/info`, `/players`, and `/help` for everyday control.
 
-## ✨ Features
+See the [v4 milestone](V4-MILESTONE.md) for what has been verified and which work remains before release.
 
-### 🎛️ Full Server Control from Discord
-Start, stop, restart, and monitor your server with slash commands or interactive button panels. Includes a `/kill` command for emergency hard-stops if the server hangs.
+## Quick start
 
-### 🌐 Automatic Public Tunneling
-Integrated **Playit.gg** support exposes your server to the Internet without touching your router. The installer handles account creation — you just open one link and click "Claim".
+1. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications). Enable the Server Members and Message Content gateway intents. Invite it with the `bot` and `applications.commands` scopes.
+2. Clone this repository and copy `.env.example` to `.env`. Configure your Discord token, a unique RCON password, and `DISCORD_FULL_COMMANDS=true` to enable setup.
+3. Set `ADMIN_API_KEY` to a separate secret to enable the dashboard. On the host, open `http://127.0.0.1:3000` and enter that key.
+4. Start the bot with `docker compose up -d --build mc-bot`. Run `/setup channels` and `/setup install` in Discord. Set `JAVA_VERSION=25` and rebuild the image for Fabric 26.4.
+5. Start Minecraft from Discord or the dashboard. Once setup is complete, set `DISCORD_FULL_COMMANDS=false` and recreate the container to show the everyday command menu.
 
-### 📡 Live Log Streaming & Filtering
-Server console output is streamed live to Discord. The `/logs` command features interactive buttons to filter for Chat, Joins/Leaves, Errors, or Raw output.
+The dashboard port is published on host loopback. From another machine, use an SSH local forward to reach it. Minecraft continues to use its game port or tunnel. See [installation and upgrades](docs/setup/installation.md) for environment and rollback instructions.
 
-### 💾 Automated & Manual Backups
-Daily scheduled backups with configurable retention, plus on-demand backups via `/backup` with direct Discord file downloads and filename autocomplete.
+Existing bot settings and account links are imported into SQLite on first start. Keep a copy of `data/`, `mc-server/`, and `.env` before upgrading. The [developer guide](docs/developer_guide.md#sqlite-storage) explains which files to preserve and how a rollback works.
 
-### 🔐 Role-Based Permissions
-Full permission system — restrict commands by Discord role. Configure which roles can manage the server core, mods, or run console commands.
+## Develop and test
 
-### 🟢 Smart Presence
-The bot's Discord status reflects the real server state: 🟢 Online (verified via RCON), 🌙 Starting/Stopping, 🔴 Offline. It proactively warns if RCON is unavailable.
-
-### 🧩 Multi-Platform Support
-Setup wizard supports **Paper**, **Vanilla**, and **Fabric** servers. It automatically detects the correct folders for mods/plugins and skips mod steps for Vanilla.
-
-### 📊 Player Statistics & Linking
-View playtime, deaths, and more via `/stats`. Features a **Player Linking** system to protect offline-mode servers from impersonation using Discord DM challenges.
-
----
-
-## 🚀 Getting Started (From Absolute Zero)
-
-This section walks you through every step from nothing to a running server.
-
-### Step 1 — Create a Discord Application
-1. Go to [discord.com/developers/applications](https://discord.com/developers/applications).
-2. Click **"New Application"**, name it (e.g. `MC-Bot`), and click **"Create"**.
-
-### Step 2 — Installation Settings
-1. Click **"Installation"** in the sidebar.
-2. Set **"Install Link"** to **None** and click **"Save Changes"**.
-
-### Step 3 — Configure the Bot
-1. Click **"Bot"** in the sidebar.
-2. Click **"Reset Token"** → copy and save it safely.
-3. Turn **OFF** the **"Public Bot"** toggle.
-4. Scroll down to **"Privileged Gateway Intents"** and turn **ON**:
-   - **Server Members Intent** (for permissions)
-   - **Message Content Intent** (for chat triggers/bridge)
-5. Click **"Save Changes"**.
-
-### Step 4 — Invite the Bot
-1. Click **"OAuth2"** → **"URL Generator"**.
-2. Check `bot` and `applications.commands`.
-3. Check `Administrator` (simplest) or select `Manage Roles`, `Manage Channels`, `Send Messages`, `Embed Links`, `Attach Files`.
-4. Copy the URL, open it in your browser, and authorize it for your server.
-
-### Step 5 — Prepare Your Machine
-- **Linux:** Fully supported (Ubuntu/Debian recommended).
-- **Windows (WSL2):** Configured but untested.
-- **Native Windows / macOS:** Unsupported/untested.
-- **RAM:** 4 GB+ recommended.
-- **Disk:** 5 GB+ free.
-
-### Step 6 — Install MC-Bot
-
-**Linux:**
-```bash
-git clone https://github.com/slogiker/mc-bot.git
-cd mc-bot
-chmod +x install/install.sh
-./install/install.sh
-```
-
-**Windows (WSL2):**
-Double-click `install/install.bat`. It will help you set up WSL2 and run the Linux installer inside an Ubuntu environment.
-
-### Step 7 — Run the Setup Wizard
-Once the bot is online, go to the new `#commands` channel and type:
-```
-/setup
-```
-Follow the interactive steps to install your preferred Minecraft version.
-
----
-
-## 📋 Commands at a Glance
-
-| Command | What it does |
-|---------|-------------|
-| `/start` | Start the Minecraft server |
-| `/stop` | Graceful shutdown via RCON |
-| `/kill` | Emergency hard-kill of the server process |
-| `/control` | Interactive control panel (buttons) |
-| `/status` | Show online/offline + player list |
-| `/logs` | View server console with interactive filters |
-| `/players` | List online players (with log-based fallback) |
-| `/mod_search` | Search and install mods/plugins from Modrinth |
-| `/backup` | Create or download world backups |
-| `/stats` | View player statistics and achievements |
-
-For the complete list, see [`docs/commands.md`](docs/commands.md).
-
----
-
-## 🏗️ Architecture
-
-Everything runs in **one Docker container**. The bot communicates with the Minecraft server via **RCON** (localhost only) and controls the process via **tmux**. Logs are streamed via a high-performance `tail -F` fan-out system.
-
----
-
-## ❓ FAQ
-
-**Q: Which versions are supported?**
-A: All Java Edition versions. The setup wizard fetches the latest versions for Paper, Vanilla, and Fabric dynamically.
-
-**Q: How do I add mods?**
-A: Use `/mod_search` to find mods on Modrinth and install them with one click. For Fabric/Forge, put `.jar` files in `mc-server/mods/`. For Paper, use `mc-server/plugins/`.
-
-**Q: What if RCON goes down?**
-A: The bot uses a log-based fallback to track players and offers a `/kill` command to forcefully stop the server if it hangs.
-
-**Q: Where is my data?**
-A: Your world lives in `mc-server/`, config in `data/`, and backups in `backups/`. All are persisted via Docker volumes.
-
----
-
-## 🧪 Testing
+Use Node.js 24+, `zstd`, and a local test checkout.
 
 ```bash
-make test  # Runs 48+ unit tests in Docker
+npm ci
+npm run build
+npm test
 ```
 
----
+With a compatible Java runtime, `npm run test:vanilla` downloads an official Minecraft server JAR and checks the datapack, RCON, and region reader in a disposable loopback world. Run `npm run test:fabric` with Java 25 to exercise the pinned Minecraft 26.4 Fabric fixture.
 
-## 📚 Documentation
+GitHub Actions runs the build and tests on branches and pull requests. After the maintainer accepts the release, tag the tested commit with a version matching `package.json`, such as `v4.0.0`, and push the annotated tag. The release workflow verifies the tag and publishes once the checks pass.
 
-| Document | Description |
-|----------|-------------|
-| [`docs/information.md`](docs/information.md) | Full technical reference and architecture |
-| [`docs/version_history.md`](docs/version_history.md) | Detailed changelog and version history |
-| [`docs/commands.md`](docs/commands.md) | Complete command cheatsheet with permissions |
+## Guides
 
----
-
-## 🤝 Contributing & Ideas
-
-Open an issue for ideas, submit a PR for fixes. Any help is appreciated! We use standard Python formatting.
-
----
-
-## 📄 License
-
-[MIT](LICENSE) — Made by slogiker.
+- [Installation and upgrades](docs/setup/installation.md)
+- [Operator commands](docs/commands.md)
+- [Developer guide, API, and SQLite](docs/developer_guide.md)
+- [v4 milestone and acceptance checklist](V4-MILESTONE.md)
+- [Python-era documentation and history](docs/archive/python/README.md)
