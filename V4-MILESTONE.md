@@ -1,7 +1,7 @@
 # MC-Bot v4 milestone
 
 **Status** · Implementation. Dashboard first, followed by API, storage, and world data.
-**Delivery** · Branch `v4` in `slogiker/mc-bot`, with a pull request targeting `main`. The maintainer runs the acceptance checklist and decides whether to merge.
+**Delivery** · [Draft pull request #4](https://github.com/slogiker/mc-bot/pull/4) from `v4` to `main`. The maintainer runs the acceptance checklist and decides whether to merge.
 
 This file tracks scope, implementation, tests, and decisions. Check off work only when its acceptance criteria have evidence. Record the test run, commit, or PR link alongside the completed work.
 
@@ -92,10 +92,11 @@ This file tracks scope, implementation, tests, and decisions. Check off work onl
 ## M8 · CI, pull request, and maintainer acceptance
 
 - [x] Create `v4` from the existing rewrite with its working changes. Fetched `origin/main` and verified it is an ancestor.
-- [ ] Review the final change set and remote drift before pushing to the original repository.
+- [x] Review remote drift and push the verified foundation to `origin/v4` for draft review.
 - [ ] Set up CI for a clean install, TypeScript build and type checks, unit and integration tests, deployment validation, browser smoke tests, and a disposable real-Minecraft test. Include security and migration fixtures and report failures explicitly.
 - [ ] Record the tested environment for vanilla and any optional server platform. Exercise a low-resource or ARM64 deployment where it is in scope. Use test secrets and disposable worlds.
-- [ ] Open the official PR from `v4` into `main` when the implementation and documentation have reviewable evidence. Include deployment and rollback steps, CI results, known limits, and this checklist.
+- [x] Open a draft PR from `v4` into `main` with local test evidence, rollback steps, known limits, and this checklist.
+- [ ] Mark the draft ready for review once the remaining v4 release checks are recorded.
 - [ ] Maintainer manually verifies fresh install, upgrade, dashboard/Discord control, credentials, settings, backups and restoration, telemetry API, map, and player data in their environment.
 - [ ] Maintainer approves and merges. Publish the release from a tested version tag only after acceptance.
 
@@ -109,4 +110,4 @@ This file tracks scope, implementation, tests, and decisions. Check off work onl
 | Browser smoke | Headless Chrome unlocked the dashboard, started simulated Minecraft, drew an Anvil chunk, inspected player stats and inventory, saved settings, and locked the dashboard. |
 | Disposable Minecraft smoke | Mojang Vanilla 1.21.1 JAR, Java 25 locally, and a loopback-only server. Verified datapack loading, a tracked objective through RCON, and saved chunk occupancy. CI is configured to repeat this with Java 21. |
 | Latest Fabric smoke | Minecraft 26.4 on Java 25 ran Fabric Loader 0.20.1. The bundled datapack, RCON scores, and modern saved-region map passed in a disposable world. |
-| PR pending | No push, pull request, production deployment, or release tag. The maintainer acceptance checklist and optional companion support remain open. |
+| Draft PR opened | [slogiker/mc-bot#4](https://github.com/slogiker/mc-bot/pull/4) is open. Production deployment, the maintainer acceptance checklist, optional companions, and the release tag remain pending. |
