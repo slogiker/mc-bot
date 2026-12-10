@@ -54,6 +54,12 @@ export function renderDashboard(nonce: string): string {
     .command-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; align-items: end; }
     #console-command { font-family: ui-monospace, monospace; }
     #version-list, #mod-results { max-height: 25rem; overflow: auto; margin-top: .6rem; }
+    .backup-actions { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
+    .backup-actions button { padding: .3rem .6rem; font-size: .82rem; }
+    .backup-report { font-size: .82rem; margin-top: .35rem; }
+    .backup-report[data-ok="true"] { color: #c9f7b4; }
+    .backup-report[data-ok="false"] { color: #ffc0a3; }
+    #update-state[data-update="true"] { color: var(--accent); font-weight: 650; }
     a { color: var(--accent); }
     .metric strong { display: block; font-size: 1.08rem; margin: .45rem 0 .1rem; overflow-wrap: anywhere; }
     .metric span, .metric p { font-size: .88rem; }
@@ -218,6 +224,8 @@ export function renderDashboard(nonce: string): string {
           <section class="panel">
             <h2>Minecraft releases</h2>
             <p id="version-current" class="muted" role="status"></p>
+            <p id="update-state" role="status"></p>
+            <button id="update-install" class="primary" type="button" hidden>Install and restart later</button>
             <ul id="version-list" aria-label="Available versions"></ul>
           </section>
           <section class="panel">

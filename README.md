@@ -26,10 +26,13 @@ The dashboard port is published on host loopback. From another machine, use an S
 ### Owner dashboard
 
 - **Console:** Run Minecraft commands over RCON, inspect the reply, and recall recent commands with the arrow keys. This is not a host shell. Locking clears the tab's operator key, console output, and history; it cannot cancel a command already sent. If no reply arrives, check the server before resubmitting.
-- **Software:** Browse releases and discover Modrinth projects matching the installed Fabric or Paper version and loader. Verify server-side support and dependencies before installing. The page never downloads files, installs mods, or upgrades Minecraft.
+- **Software:** Browse releases, see whether a newer release exists, and discover Modrinth projects matching the installed Fabric or Paper version and loader. Installing a release is a staged replacement: the jar is downloaded to a temporary file, checked to be a real jar, the current jar is copied to `mc-server/software-rollback/`, and the swap is undone if anything fails. Stop Minecraft first; nothing starts automatically. Mod installation is not implemented, so verify dependencies before adding files by hand.
+- **Backups:** Verify checks an archive without touching the world (`level.dat` present and plausible, region files present, no unsafe member paths). Restore requires a stopped server, keeps the current world as `<world>.pre-restore-<timestamp>`, and puts it back if the swap fails. Download hands you the archive in the browser.
 - **Players:** Saved inventory and item NBT are read-only snapshots, separate from live scoreboard statistics. Editing a connected player's NBT is not supported by this page.
 
 Keep the owner dashboard private. The operator key grants full Minecraft console access; do not share it with players or expose the dashboard over public plain HTTP.
+
+What v4 deliberately does not do, and what replaces each dropped Python feature, is recorded in [the v4 plan](docs/v4-plan.md).
 
 Existing bot settings and account links are imported into SQLite on first start. Keep a copy of `data/`, `mc-server/`, and `.env` before upgrading. The [developer guide](docs/developer_guide.md#sqlite-storage) explains which files to preserve and how a rollback works.
 

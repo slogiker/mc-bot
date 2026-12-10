@@ -26,7 +26,7 @@ Set `DISCORD_FULL_COMMANDS=true` and recreate the bot container to register the 
 | Backup management | `/backup`, `/backup_list`, `/backup_download` |
 | Admin and settings | `/settings view`, `/settings ram`, `/settings backup_time`, `/settings restart_time`, `/whitelist_add`, `/set_ip`, `/sync`, `/reload_config` |
 | Account linking | `/link`, `/verify`, `/unlink`, `/linked`, `/unlink_admin` |
-| Mod discovery and versions | `/mod_search`, `/update` |
+| Mod discovery and versions | `/mod_search` (filtered to the installed platform), `/update` (installed version plus newest published release) |
 
 `/setup channels` creates or reuses the configured categories, channels, and roles. `/setup install` accepts a Minecraft version, platform, difficulty, seed, player limit, view distance, whitelist setting, and Java heap. Stop Minecraft before replacing its server software.
 

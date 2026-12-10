@@ -106,7 +106,7 @@ export class DiscordBot implements ICollisionNotifier {
         () => this.syncCommands()
       ),
       ...createLinkCommands(this.services.linkService, this.services.joinGuardService, this.services.mojangService),
-      ...createModsCommands(this.services.modrinthService, this.services.configService),
+      ...createModsCommands(this.services.modrinthService, this.services.configService, this.services.versionService),
       ...createSettingsCommands(this.services.configService),
       ...createSetupCommands(
         this.services.configService,

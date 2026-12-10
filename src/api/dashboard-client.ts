@@ -151,10 +151,12 @@
       button.disabled = working || !status || (action === "start" ? status.status === "online" : status.status === "offline");
     }
     for (const button of navigation) button.disabled = working;
-    for (const id of ["refresh", "unlock-button", "stats-submit", "region-submit", "settings-submit", "backup-create", "mod-submit", "console-clear"]) {
+    for (const id of ["refresh", "unlock-button", "stats-submit", "region-submit", "settings-submit", "backup-create", "mod-submit", "console-clear", "update-install"]) {
       element<HTMLButtonElement>(id).disabled = working;
     }
     const online = status?.status === "online";
+    const updateButton = element<HTMLButtonElement>("update-install");
+    if (!updateButton.hidden) updateButton.disabled = working || online;
     commandInput.readOnly = working;
     for (const button of [element<HTMLButtonElement>("console-submit"), ...shortcuts]) button.disabled = working || !online;
     element("console-state").textContent = online ? "Server online · ready for commands" : "Minecraft is offline. Start it to run commands.";
@@ -232,7 +234,58 @@
       const size = backup.sizeBytes == null ? "" : (backup.sizeBytes / 1024 / 1024).toFixed(1) + " MiB";
       const date = backup.createdAt ? new Date(backup.createdAt).toLocaleString() : "";
       metadata.textContent = [backup.type === "auto" ? "Scheduled" : "Manual", size, date].filter(Boolean).join(" · ");
-      row.append(name, metadata);
+
+      const actions = document.createElement("div");
+      actions.className = "backup-actions";
+      const verify = document.createElement("button");
+      verify.type = "button";
+      verify.textContent = "Verify";
+      const download = document.createElement("button");
+      download.type = "button";
+      download.textContent = "Download";
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.textContent = "Restore";
+      const report = document.createElement("p");
+      report.className = "backup-report";
+      report.setAttribute("role", "status");
+
+      const runBackup = (task: () => Promise<void>) => () => void run(task, false);
+      verify.addEventListener("click", runBackup(async () => {
+        report.textContent = "Verifying…";
+        const result = await request<{ ok: boolean; errors: string[]; regionFiles: number; levelDatBytes: number; entryCount: number }>(
+          "/api/backups/verify?" + new URLSearchParams({ filename: backup.filename })
+        );
+        report.dataset.ok = String(result.ok);
+        report.textContent = result.ok
+          ? "Verified: " + result.entryCount + " entries, " + result.regionFiles + " region files, level.dat " + result.levelDatBytes + " bytes."
+          : "Not restorable: " + result.errors.join(" ");
+      }));
+      download.addEventListener("click", runBackup(async () => {
+        const response = await fetch("/api/backups/download?" + new URLSearchParams({ filename: backup.filename }), {
+          headers: { Authorization: "Bearer " + key }
+        });
+        if (!response.ok) throw new Error(response.status === 401 ? "Enter a valid operator key." : "Download failed.");
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = backup.filename;
+        anchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        report.dataset.ok = "true";
+        report.textContent = "Downloaded " + backup.filename;
+      }));
+      restore.addEventListener("click", runBackup(async () => {
+        if (!window.confirm("Restore " + backup.filename + " over the current world?\n\nMinecraft must be stopped. The current world is kept next to it with a .pre-restore name.")) return;
+        report.textContent = "Restoring…";
+        const result = await request<{ success: boolean; message: string }>("/api/backups/restore", "POST", { filename: backup.filename });
+        report.dataset.ok = String(result.success);
+        report.textContent = result.message;
+      }));
+
+      actions.append(verify, download, restore);
+      row.append(name, metadata, actions, report);
       return row;
     }), "No backups have been recorded.");
   }
@@ -415,6 +468,9 @@
   async function refreshVersions(): Promise<void> {
     element("version-current").textContent = "Checking available releases…";
     element("version-list").replaceChildren();
+    element("update-state").textContent = "";
+    element("update-state").removeAttribute("data-update");
+    element<HTMLButtonElement>("update-install").hidden = true;
     const session = generation;
     try {
       const { platform, installedVersion, versions } = await request<{ platform: string; installedVersion: string | null; versions: string[] }>("/api/software/versions");
@@ -424,8 +480,38 @@
         row.textContent = version + (version === installedVersion ? " · Installed" : "");
         return row;
       }), "No releases available.");
+      await showUpdateState(platform, installedVersion);
     } catch (error) {
       if (session === generation) element("version-current").textContent = error instanceof Error ? error.message : "Version list unavailable.";
+    }
+  }
+
+  async function showUpdateState(platform: string, installedVersion: string | null): Promise<void> {
+    const session = generation;
+    try {
+      const check = await request<{ latestVersion: string | null; updateAvailable: boolean; serverRunning: boolean }>("/api/software/update");
+      if (session !== generation) return;
+      if (!installedVersion) {
+        element("update-state").textContent = "No installed version is recorded, so updates cannot be compared.";
+        return;
+      }
+      if (!check.latestVersion) {
+        element("update-state").textContent = "The newest release could not be checked right now.";
+        return;
+      }
+      if (!check.updateAvailable) {
+        element("update-state").textContent = platform + " " + installedVersion + " matches the newest release.";
+        return;
+      }
+      element("update-state").textContent = "Update available: " + installedVersion + " → " + check.latestVersion + ".";
+      element("update-state").dataset.update = "true";
+      const button = element<HTMLButtonElement>("update-install");
+      button.textContent = check.serverRunning ? "Stop Minecraft to install " + check.latestVersion : "Install " + check.latestVersion;
+      button.disabled = check.serverRunning || working;
+      button.hidden = false;
+      button.dataset.version = check.latestVersion;
+    } catch (error) {
+      if (session === generation) element("update-state").textContent = error instanceof Error ? error.message : "Update check unavailable.";
     }
   }
 
@@ -563,6 +649,19 @@
     void run(async () => {
       showSettings(await request<DashboardSettings>("/api/settings", "PATCH", settings));
       return "Settings saved. Heap changes take effect after Minecraft restarts.";
+    });
+  });
+
+  element("update-install").addEventListener("click", () => {
+    const button = element<HTMLButtonElement>("update-install");
+    const version = button.dataset.version;
+    if (!version || working) return;
+    if (!window.confirm("Install Minecraft " + version + "?\n\nThe server must be stopped. The current jar is copied for rollback, and nothing starts automatically.")) return;
+    void run(async () => {
+      const result = await request<{ success: boolean; message: string }>("/api/software/install", "POST", { version });
+      await refresh();
+      await refreshVersions();
+      return result.message;
     });
   });
 

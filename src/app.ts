@@ -20,6 +20,8 @@ import { ModrinthService } from "./integrations/modrinth.service";
 import { PlayitService } from "./integrations/playit.service";
 import { InstallerService } from "./integrations/installer.service";
 import { VersionService } from "./integrations/version.service";
+import { SoftwareService } from "./integrations/software.service";
+import { RestoreService } from "./backups/restore.service";
 import { DiscordBot } from "./discord/client";
 import { PlayerStatsService } from "./minecraft/stats.service";
 import { DatapackService } from "./minecraft/datapack.service";
@@ -51,6 +53,8 @@ export class Application implements AppLifecycle {
   public playitService!: PlayitService;
   public installerService!: InstallerService;
   public versionService!: VersionService;
+  public softwareService!: SoftwareService;
+  public restoreService!: RestoreService;
   public playerStatsService!: PlayerStatsService;
   public datapackService!: DatapackService;
   public adminApi?: AdminApiServer;
@@ -187,6 +191,10 @@ export class Application implements AppLifecycle {
     });
     this.installerService = new InstallerService(this.configService, projectRoot);
     this.versionService = new VersionService();
+    this.softwareService = new SoftwareService({
+      getLatestVersion: async (platform) => (await this.versionService.getVersions(platform, 1))[0] ?? null
+    });
+    this.restoreService = new RestoreService();
 
     // 8. Player Telemetry & Datapack Services
     this.playerStatsService = new PlayerStatsService(
@@ -215,6 +223,12 @@ export class Application implements AppLifecycle {
           playitService: this.playitService,
           versionService: this.versionService,
           modrinthService: this.modrinthService,
+          softwareService: this.softwareService,
+          restoreService: this.restoreService,
+          serverDirectory: () => {
+            const configured = this.configService.getBotConfig().server_directory;
+            return path.isAbsolute(configured) ? configured : path.join(projectRoot, configured);
+          },
           chunkMapService: new ChunkMapService(this.configService, projectRoot)
         },
         {
