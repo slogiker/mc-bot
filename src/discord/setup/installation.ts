@@ -2,6 +2,8 @@ import { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "disc
 import { IConfigService } from "../../config/types";
 import { InstallerService, ServerInstallOptions } from "../../integrations/installer.service";
 import { VersionService } from "../../integrations/version.service";
+import { SoftwareService, downloadToFile } from "../../integrations/software.service";
+import * as path from "node:path";
 
 export function addInstallOptions(subcommand: SlashCommandSubcommandBuilder): SlashCommandSubcommandBuilder {
   return subcommand
@@ -40,7 +42,9 @@ export async function setupInstallation(
   interaction: ChatInputCommandInteraction,
   config: IConfigService,
   installer: InstallerService,
-  versions: VersionService
+  versions: VersionService,
+  software?: SoftwareService,
+  serverDirectory?: () => string
 ): Promise<void> {
   const options = interaction.options;
   const platform = (options.getString("type") ?? "paper") as ServerInstallOptions["platform"];
@@ -63,7 +67,7 @@ export async function setupInstallation(
     }
 
     await interaction.editReply(`Installing ${platform} ${version}…`);
-    await installer.installServer(url, {
+    const installOptions: ServerInstallOptions = {
       platform,
       version,
       seed,
@@ -71,7 +75,26 @@ export async function setupInstallation(
       maxPlayers: options.getInteger("max_players") ?? undefined,
       viewDistance: options.getInteger("view_distance") ?? undefined,
       whiteList: options.getBoolean("whitelist") ?? undefined
-    });
+    };
+
+    if (software && serverDirectory) {
+      // Same staged path as the dashboard: nothing replaces server.jar unless the
+      // download verified as a jar, and the previous jar is kept.
+      const directory = serverDirectory();
+      const result = await software.install(version, {
+        serverDirectory: directory,
+        rollbackDirectory: path.join(directory, "software-rollback"),
+        download: async (_target, destination) => downloadToFile(url, destination)
+      });
+      if (!result.success) {
+        await interaction.editReply(`Installation failed. ${result.message}`);
+        return;
+      }
+      await installer.acceptEula();
+      await installer.configureServerProperties(installOptions);
+    } else {
+      await installer.installServer(url, installOptions);
+    }
 
     await config.updateBotConfig((draft) => {
       draft.installed_version = version;

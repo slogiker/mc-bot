@@ -92,6 +92,7 @@ Ship the staged install and the restore path before any one-click button appears
   failure, never delete the previous world.
 - Wire both to the owner API and the dashboard Software/Backups tabs: check, then a confirm gate that
   names the target version and the rollback path. Server must be stopped; the API refuses otherwise.
+- `/setup install` uses the same staged path, so there is no in-place jar write left in the codebase.
 - Exit test: on a disposable server directory, install a deliberately corrupted jar (must roll back
   byte-identically), install a good jar (must swap and keep the old one), restore a truncated archive
   (must refuse with no world touched), restore a good archive (must produce a playable world).

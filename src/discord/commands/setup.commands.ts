@@ -3,6 +3,7 @@ import { CommandModule } from "./types";
 import { IConfigService } from "../../config/types";
 import { InstallerService } from "../../integrations/installer.service";
 import { VersionService } from "../../integrations/version.service";
+import { SoftwareService } from "../../integrations/software.service";
 import { setupChannels } from "../setup/channels";
 import { addInstallOptions, setupInstallation } from "../setup/installation";
 
@@ -10,7 +11,9 @@ export function createSetupCommands(
   configService: IConfigService,
   installerService?: InstallerService,
   versionService?: VersionService,
-  isServerRunning?: () => Promise<boolean>
+  isServerRunning?: () => Promise<boolean>,
+  softwareService?: SoftwareService,
+  serverDirectory?: () => string
 ): CommandModule[] {
   return [{
     data: new SlashCommandBuilder()
@@ -44,7 +47,7 @@ export function createSetupCommands(
         return;
       }
 
-      await setupInstallation(interaction, configService, installerService, versionService);
+      await setupInstallation(interaction, configService, installerService, versionService, softwareService, serverDirectory);
     }
   }];
 }

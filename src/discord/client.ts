@@ -8,6 +8,7 @@ import {
   EmbedBuilder,
   TextChannel
 } from "discord.js";
+import path from "path";
 import { logger } from "../core/logger";
 import { IConfigService } from "../config";
 import { MinecraftService } from "../minecraft/minecraft.service";
@@ -23,6 +24,7 @@ import { createLinkCommands } from "./commands/link.commands";
 import { createModsCommands } from "./commands/mods.commands";
 import { createSettingsCommands } from "./commands/settings.commands";
 import { createSetupCommands } from "./commands/setup.commands";
+import { SoftwareService } from "../integrations/software.service";
 import { createHelpCommands } from "./commands/help.commands";
 import { BackupService } from "../backups/backup.service";
 import { LinkService } from "../security/link.service";
@@ -46,6 +48,7 @@ export interface DiscordBotServices {
   playitService?: PlayitService;
   installerService?: InstallerService;
   versionService?: VersionService;
+  softwareService?: SoftwareService;
   playerStatsService?: PlayerStatsService;
 }
 
@@ -112,7 +115,12 @@ export class DiscordBot implements ICollisionNotifier {
         this.services.configService,
         this.services.installerService,
         this.services.versionService,
-        () => this.services.minecraftService.isRunning()
+        () => this.services.minecraftService.isRunning(),
+        this.services.softwareService,
+        () => {
+          const configured = this.services.configService.getBotConfig().server_directory;
+          return path.isAbsolute(configured) ? configured : path.join(process.cwd(), configured);
+        }
       )
     ];
 

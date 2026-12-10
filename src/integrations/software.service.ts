@@ -1,5 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createWriteStream } from "node:fs";
 import { logger } from "../core/logger";
 
 export type SoftwarePlatform = "vanilla" | "paper" | "fabric";
@@ -34,6 +37,13 @@ interface ServiceLogger {
 const JAR_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 const MINIMUM_JAR_BYTES = 1024 * 1024;
 const VERSION_PATTERN = /^\d{1,3}(?:\.\d{1,3}){1,2}$/;
+
+/** Stream a server jar to disk without holding it in memory. Used for both install paths. */
+export async function downloadToFile(url: string, destination: string, timeoutMs = 180_000): Promise<void> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!response.ok || !response.body) throw new Error(`Download failed with HTTP ${response.status}.`);
+  await pipeline(Readable.fromWeb(response.body as never), createWriteStream(destination));
+}
 
 class InstallError extends Error {}
 

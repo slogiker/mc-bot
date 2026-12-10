@@ -16,11 +16,9 @@ import { IRconService } from "../minecraft/rcon.service";
 import { PlayitService } from "../integrations/playit.service";
 import { VersionService } from "../integrations/version.service";
 import { ModrinthService } from "../integrations/modrinth.service";
-import { SoftwareService } from "../integrations/software.service";
+import { SoftwareService, downloadToFile } from "../integrations/software.service";
 import { RestoreService } from "../backups/restore.service";
-import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { createWriteStream } from "node:fs";
 
 class RequestError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -346,9 +344,7 @@ export class AdminApiServer {
         download: async (target, destination) => {
           const url = await versionService.getDownloadUrl(platform, target);
           if (!url) throw new Error(`No ${platform} download is published for ${target}.`);
-          const response = await fetch(url, { signal: AbortSignal.timeout(180_000) });
-          if (!response.ok || !response.body) throw new Error(`Download failed with HTTP ${response.status}.`);
-          await pipeline(Readable.fromWeb(response.body as never), createWriteStream(destination));
+          await downloadToFile(url, destination);
         }
       });
 
