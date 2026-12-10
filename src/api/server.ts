@@ -14,6 +14,8 @@ import { PlayerStatsService } from "../minecraft/stats.service";
 import { ChunkMapService, mapDimensions } from "../minecraft/chunk-map.service";
 import { IRconService } from "../minecraft/rcon.service";
 import { PlayitService } from "../integrations/playit.service";
+import { VersionService } from "../integrations/version.service";
+import { ModrinthService } from "../integrations/modrinth.service";
 
 class RequestError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -37,6 +39,8 @@ export interface AdminApiServices {
   rconService: IRconService;
   playitService?: PlayitService;
   chunkMapService?: ChunkMapService;
+  versionService?: VersionService;
+  modrinthService?: ModrinthService;
 }
 
 export class AdminApiServer {
@@ -244,6 +248,39 @@ export class AdminApiServer {
       return;
     }
 
+    if (req.method === "GET" && pathname === "/api/software/versions") {
+      const { installed_platform, installed_version } = this.services.configService.getBotConfig();
+      const platform = installed_platform || "unknown";
+      const versions = platform === "paper" || platform === "fabric" || platform === "vanilla"
+        ? await (this.services.versionService ?? new VersionService()).getAllVersions(platform) : [];
+      this.sendJson(res, 200, { platform, installedVersion: installed_version || null, versions });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/software/mods") {
+      const { installed_platform, installed_version } = this.services.configService.getBotConfig();
+      const query = (parsedUrl.searchParams.get("q") ?? "").trim();
+      if (query.length > 100) throw new RequestError(400, "Search query is too long");
+      if (!query || !installed_version || (installed_platform !== "fabric" && installed_platform !== "paper")) {
+        this.sendJson(res, 200, { projects: [] });
+        return;
+      }
+      const service = this.services.modrinthService ?? new ModrinthService();
+      const hits = await service.search(query, 10, installed_platform);
+      const loaders = installed_platform === "paper" ? ["paper", "spigot", "bukkit"] : ["fabric"];
+      const results = await Promise.all(hits.slice(0, 10).map(async (hit) => {
+        if (hit.projectType !== "mod" || !hit.slug || !hit.title || typeof hit.description !== "string") return null;
+        for (const loader of loaders) {
+          const versions = await service.getVersions(hit.slug, installed_version, loader);
+          const compatible = versions.find((version) => version.projectId && version.gameVersions.includes(installed_version) && version.loaders.includes(loader));
+          if (compatible) return { id: compatible.projectId, title: hit.title, description: hit.description, slug: hit.slug };
+        }
+        return null;
+      }));
+      this.sendJson(res, 200, { projects: results.filter((project) => project !== null) });
+      return;
+    }
+
     if (pathname === "/api/settings" && req.method === "GET") {
       this.sendJson(res, 200, readDashboardSettings(this.services.configService.getUserConfig()));
       return;
@@ -392,8 +429,9 @@ export class AdminApiServer {
     // Route: POST /api/rcon
     if (req.method === "POST" && pathname === "/api/rcon") {
       const body = await this.parseBody(req);
-      if (!body.command || typeof body.command !== "string") {
-        this.sendJson(res, 400, { error: "Missing 'command' string in request body" });
+      const command = typeof body.command === "string" ? body.command.trim() : "";
+      if (!command || command.length > 512 || /[\x00-\x1f\x7f]/.test(command)) {
+        this.sendJson(res, 400, { error: "Provide a single Minecraft command of up to 512 characters." });
         return;
       }
       const isOnline = await this.services.minecraftService.isRunning();
@@ -401,7 +439,8 @@ export class AdminApiServer {
         this.sendJson(res, 400, { error: "Server is offline. Cannot execute RCON command." });
         return;
       }
-      const rconResult = await this.services.rconService.sendCommand(body.command);
+      // A timeout can mean the server applied the command without returning a reply.
+      const rconResult = await this.services.rconService.sendCommand(command, { retry: false });
       this.sendJson(res, rconResult.success ? 200 : 500, rconResult);
       return;
     }

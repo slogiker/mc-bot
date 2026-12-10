@@ -8,8 +8,8 @@ export function renderDashboard(nonce: string): string {
   <style nonce="${nonce}">
     :root {
       color-scheme: dark; font-family: system-ui, sans-serif;
-      background: #101413; color: #eef4f0; line-height: 1.5;
-      --panel: #181f1c; --border: #35433c; --muted: #afc0b6; --accent: #a4ebb3;
+      background: #0c1513; color: #eef4f0; line-height: 1.5;
+      --panel: #15241f; --border: #365044; --muted: #b7c8be; --accent: #bbf47c;
     }
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; }
@@ -30,7 +30,8 @@ export function renderDashboard(nonce: string): string {
     .bar { border-bottom: 1px solid var(--border); background: #141a17; }
     .bar-content { max-width: 77rem; margin: auto; padding: .8rem 1.5rem; display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
     .brand { display: inline-flex; gap: .65rem; align-items: center; font-weight: 720; }
-    .brand-mark { width: .9rem; height: .9rem; border-radius: .2rem; background: var(--accent); }
+    .brand-mark { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .25rem; background: var(--accent); color: #182b16; }
+    .brand small { display: block; font-size: .68rem; letter-spacing: .15em; color: var(--muted); }
     .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
     #notice { max-width: 77rem; min-height: 2.5rem; margin: auto; padding: .6rem 1.5rem 0; color: #d3efda; }
     .layout { max-width: 77rem; margin: auto; padding: .75rem 1.5rem 3rem; display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 1.6rem; }
@@ -41,6 +42,19 @@ export function renderDashboard(nonce: string): string {
     .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .8rem; margin-bottom: .8rem; }
     .panel, .metric, #unlock { background: var(--panel); border: 1px solid var(--border); border-radius: .75rem; padding: 1.15rem; }
     .metric { min-width: 0; }
+    main, .panel, fieldset { min-width: 0; }
+    .masthead { border-radius: .9rem; border: 1px solid var(--border); margin-bottom: .85rem; padding: clamp(1.25rem, 4vw, 2.5rem); background: linear-gradient(110deg, #1d3828 12%, #132320 72%); }
+    .masthead h1 { font-size: clamp(2rem, 5vw, 3.6rem); line-height: 1.1; margin: .35rem 0 .65rem; }
+    .eyebrow { color: var(--accent); letter-spacing: .15em; font-weight: 750; font-size: .72rem; text-transform: uppercase; }
+    .masthead .heading { margin-bottom: 0; }
+    .console { background: #09120f; border: 1px solid var(--border); border-radius: .65rem; overflow: auto; height: clamp(12rem, 42vh, 30rem); padding: 1rem; margin-block: 1rem; list-style: none; }
+    .console pre { margin: .25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .console time { color: var(--muted); font-size: .8rem; }
+    .console li[data-error] pre { color: #ffc0a3; }
+    .command-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; align-items: end; }
+    #console-command { font-family: ui-monospace, monospace; }
+    #version-list, #mod-results { max-height: 25rem; overflow: auto; margin-top: .6rem; }
+    a { color: var(--accent); }
     .metric strong { display: block; font-size: 1.08rem; margin: .45rem 0 .1rem; overflow-wrap: anywhere; }
     .metric span, .metric p { font-size: .88rem; }
     .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .8rem; }
@@ -54,7 +68,7 @@ export function renderDashboard(nonce: string): string {
     li span { display: block; font-size: .85rem; }
     .empty { color: var(--muted); }
     .player-button { text-align: left; width: 100%; }
-    .primary { background: #a4ebb3; border-color: #a4ebb3; color: #11291b; font-weight: 700; }
+    .primary { background: var(--accent); border-color: var(--accent); color: #11291b; font-weight: 700; }
     .primary:hover:enabled { background: #c1f7cc; }
     #unlock { max-width: min(calc(100% - 2rem), 29rem); margin: clamp(1.5rem, 12vh, 7rem) auto 0; display: grid; gap: 1rem; }
     #stats { display: grid; gap: .7rem; align-items: end; grid-template-columns: minmax(8rem, 1fr) auto; }
@@ -72,13 +86,13 @@ export function renderDashboard(nonce: string): string {
       nav { display: flex; flex-wrap: wrap; }
       .bar-content, #notice { padding-inline: 1rem; }
     }
-    @media (max-width: 400px) { #stats { grid-template-columns: 1fr; } }
+    @media (max-width: 400px) { #stats, .command-form { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <header class="bar">
     <div class="bar-content">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>MC-Bot</div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">▦</span><span>MC-Bot<small>OWNER CONTROL ROOM</small></span></div>
       <div id="toolbar" class="actions" hidden>
         <button id="refresh" type="button">Refresh</button>
         <button id="lock" type="button">Lock</button>
@@ -97,14 +111,20 @@ export function renderDashboard(nonce: string): string {
   <div id="dashboard" class="layout" hidden>
     <nav aria-label="Dashboard">
       <button id="view-overview" type="button" aria-current="page" data-view="overview">Overview</button>
+      <button id="view-console" type="button" data-view="console">Console</button>
       <button id="view-players" type="button" data-view="players">Players</button>
       <button id="view-world" type="button" data-view="world">World</button>
       <button id="view-backups" type="button" data-view="backups">Backups</button>
+      <button id="view-software" type="button" data-view="software">Software</button>
       <button id="view-settings" type="button" data-view="settings">Settings</button>
     </nav>
     <main>
       <section data-panel="overview">
-        <div class="heading"><h1>Overview</h1><p id="last-refresh" class="muted"></p></div>
+        <div class="masthead">
+          <p class="eyebrow">Operations / Overview</p>
+          <h1>Server control room</h1>
+          <div class="heading"><span id="status-pill" class="pill"></span><p id="last-refresh" class="muted"></p></div>
+        </div>
         <div class="metrics">
           <div class="metric"><span class="muted">Minecraft</span><strong id="software"></strong></div>
           <div class="metric"><span class="muted">Players online</span><strong id="player-count"></strong></div>
@@ -112,7 +132,7 @@ export function renderDashboard(nonce: string): string {
         </div>
         <div class="columns">
           <section class="panel">
-            <div class="heading"><h2>Server controls</h2><span id="status-pill" class="pill"></span></div>
+            <h2>Server controls</h2>
             <div class="actions">
               <button type="button" class="primary" data-action="start">Start</button>
               <button type="button" data-action="stop">Stop</button>
@@ -121,6 +141,25 @@ export function renderDashboard(nonce: string): string {
           </section>
           <section class="panel"><h2>Server details</h2><dl id="server"></dl></section>
         </div>
+      </section>
+
+      <section data-panel="console" hidden>
+        <div class="heading"><h1>Minecraft console</h1><span class="eyebrow">Game commands only</span></div>
+        <section class="panel" aria-label="Command console">
+          <div class="heading"><p id="console-state" class="muted"></p><button id="console-clear" type="button">Clear output</button></div>
+          <div class="actions" aria-label="Common commands">
+            <button type="button" data-command="list">List players</button>
+            <button type="button" data-command="seed">World seed</button>
+          </div>
+          <ol id="console-output" class="console" role="log" aria-label="Command output" aria-relevant="additions" tabindex="0"></ol>
+          <form id="console-form">
+            <div class="command-form">
+              <label>Server command <input id="console-command" required maxlength="512" autocomplete="off" spellcheck="false" placeholder="list" aria-describedby="console-help"></label>
+              <button id="console-submit" class="primary">Run command</button>
+            </div>
+          </form>
+          <p id="console-help" class="muted">This sends a Minecraft command, not a system shell command. Output and command history stay in this tab until locked.</p>
+        </section>
       </section>
 
       <section data-panel="players" hidden>
@@ -138,6 +177,7 @@ export function renderDashboard(nonce: string): string {
         </div>
         <section class="panel inventory">
           <div class="heading"><h2>Saved inventory</h2><p id="inventory-status" class="muted" role="status"></p></div>
+          <p class="muted">Read-only snapshot from disk. It may differ from what a connected player has right now.</p>
           <div class="columns">
             <section><h2>Player items</h2><ul id="inventory-list"></ul></section>
             <section><h2>Ender Chest</h2><ul id="ender-chest"></ul></section>
@@ -171,6 +211,26 @@ export function renderDashboard(nonce: string): string {
           <div class="heading"><h2>Backup history</h2><button id="backup-create" type="button">Create backup</button></div>
           <ul id="backups"></ul>
         </section>
+      </section>
+      <section data-panel="software" hidden>
+        <div class="heading"><h1>Software</h1><span class="eyebrow">Planning only</span></div>
+        <div class="columns">
+          <section class="panel">
+            <h2>Minecraft releases</h2>
+            <p id="version-current" class="muted" role="status"></p>
+            <ul id="version-list" aria-label="Available versions"></ul>
+          </section>
+          <section class="panel">
+            <h2>Find mods or plugins</h2>
+            <form id="mod-search" class="command-form">
+              <label>Search Modrinth <input id="mod-query" type="search" required maxlength="80" placeholder="e.g. Lithium"></label>
+              <button id="mod-submit" class="primary">Find projects</button>
+            </form>
+            <p id="mod-state" class="muted" role="status"></p>
+            <ul id="mod-results" aria-label="Modrinth results"></ul>
+          </section>
+        </div>
+        <p class="muted">Nothing is installed or updated here. Check dependencies and back up your world before changing software.</p>
       </section>
       <section data-panel="settings" hidden>
         <div class="heading"><h1>Settings</h1></div>

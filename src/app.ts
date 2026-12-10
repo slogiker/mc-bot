@@ -213,6 +213,8 @@ export class Application implements AppLifecycle {
           playerStatsService: this.playerStatsService,
           rconService: this.rconService,
           playitService: this.playitService,
+          versionService: this.versionService,
+          modrinthService: this.modrinthService,
           chunkMapService: new ChunkMapService(this.configService, projectRoot)
         },
         {

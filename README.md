@@ -23,6 +23,14 @@ See the [v4 milestone](V4-MILESTONE.md) for what has been verified and which wor
 
 The dashboard port is published on host loopback. From another machine, use an SSH local forward to reach it. Minecraft continues to use its game port or tunnel. See [installation and upgrades](docs/setup/installation.md) for environment and rollback instructions.
 
+### Owner dashboard
+
+- **Console:** Run Minecraft commands over RCON, inspect the reply, and recall recent commands with the arrow keys. This is not a host shell. Locking clears the tab's operator key, console output, and history; it cannot cancel a command already sent. If no reply arrives, check the server before resubmitting.
+- **Software:** Browse releases and discover Modrinth projects matching the installed Fabric or Paper version and loader. Verify server-side support and dependencies before installing. The page never downloads files, installs mods, or upgrades Minecraft.
+- **Players:** Saved inventory and item NBT are read-only snapshots, separate from live scoreboard statistics. Editing a connected player's NBT is not supported by this page.
+
+Keep the owner dashboard private. The operator key grants full Minecraft console access; do not share it with players or expose the dashboard over public plain HTTP.
+
 Existing bot settings and account links are imported into SQLite on first start. Keep a copy of `data/`, `mc-server/`, and `.env` before upgrading. The [developer guide](docs/developer_guide.md#sqlite-storage) explains which files to preserve and how a rollback works.
 
 ## Develop and test

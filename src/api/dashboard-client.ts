@@ -79,6 +79,13 @@
   let working = false;
   let generation = 0;
   let currentRegion: WorldRegion | undefined;
+  const commandInput = element<HTMLInputElement>("console-command");
+  const commandForm = element<HTMLFormElement>("console-form");
+  const consoleOutput = element("console-output");
+  const shortcuts = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-command]"));
+  const history: string[] = [];
+  let historyIndex = 0;
+  let historyDraft = "";
 
   async function request<T>(pathname: string, method = "GET", body?: unknown): Promise<T> {
     const currentGeneration = generation;
@@ -117,6 +124,9 @@
     unlocked = false;
     status = undefined;
     currentRegion = undefined;
+    clearConsole();
+    element<HTMLFormElement>("mod-search").reset();
+    for (const id of ["version-current", "version-list", "mod-state", "mod-results"]) element(id).replaceChildren();
     const canvas = element<HTMLCanvasElement>("chunk-grid");
     canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
     element("region-details").textContent = "";
@@ -141,9 +151,21 @@
       button.disabled = working || !status || (action === "start" ? status.status === "online" : status.status === "offline");
     }
     for (const button of navigation) button.disabled = working;
-    for (const id of ["refresh", "unlock-button", "stats-submit", "region-submit", "settings-submit", "backup-create"]) {
+    for (const id of ["refresh", "unlock-button", "stats-submit", "region-submit", "settings-submit", "backup-create", "mod-submit", "console-clear"]) {
       element<HTMLButtonElement>(id).disabled = working;
     }
+    const online = status?.status === "online";
+    commandInput.readOnly = working;
+    for (const button of [element<HTMLButtonElement>("console-submit"), ...shortcuts]) button.disabled = working || !online;
+    element("console-state").textContent = online ? "Server online · ready for commands" : "Minecraft is offline. Start it to run commands.";
+  }
+
+  function clearConsole(): void {
+    commandForm.reset();
+    consoleOutput.replaceChildren();
+    history.length = 0;
+    historyIndex = 0;
+    historyDraft = "";
   }
 
   function list(target: string, items: HTMLElement[], empty: string): void {
@@ -271,6 +293,7 @@
     if (element("view-backups").getAttribute("aria-current")) await refreshBackups();
     if (element("view-world").getAttribute("aria-current")) await refreshRegion();
     if (element("view-settings").getAttribute("aria-current")) await refreshSettings();
+    if (element("view-software").getAttribute("aria-current")) await refreshVersions();
   }
 
   async function run(task: () => Promise<string | void>, showProgress = true): Promise<void> {
@@ -301,10 +324,13 @@
 
   for (const button of navigation) {
     button.addEventListener("click", () => {
+      notice.textContent = "";
       showView(button.dataset.view || "overview");
       if (button.dataset.view === "backups") void run(refreshBackups);
       if (button.dataset.view === "world") void run(refreshRegion);
       if (button.dataset.view === "settings") void run(refreshSettings);
+      if (button.dataset.view === "software") void run(refreshVersions, false);
+      if (button.dataset.view === "console") commandInput.focus();
     });
   }
 
@@ -321,6 +347,117 @@
       });
     });
   }
+
+  function addConsoleResult(command: string, response: string, failed = false): void {
+    const row = document.createElement("li");
+    const time = document.createElement("time");
+    const now = new Date();
+    time.dateTime = now.toISOString();
+    time.textContent = now.toLocaleTimeString();
+    const prompt = document.createElement("pre");
+    prompt.textContent = "> " + command;
+    const output = document.createElement("pre");
+    output.textContent = response.length > 12_000 ? response.slice(0, 12_000) + "\n[Output truncated]" : response || "No text returned by Minecraft.";
+    row.toggleAttribute("data-error", failed);
+    row.append(time, prompt, output);
+    consoleOutput.append(row);
+    if (consoleOutput.childElementCount > 40) consoleOutput.firstElementChild?.remove();
+    consoleOutput.scrollTop = consoleOutput.scrollHeight;
+  }
+
+  for (const button of shortcuts) button.addEventListener("click", () => {
+    commandInput.value = button.dataset.command ?? "";
+    commandInput.focus();
+  });
+  element("console-clear").addEventListener("click", () => {
+    clearConsole();
+    notice.textContent = "";
+    commandInput.focus();
+  });
+  commandInput.addEventListener("keydown", (event) => {
+    if (!history.length || working || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    if (historyIndex === history.length) historyDraft = commandInput.value;
+    historyIndex = Math.max(0, Math.min(history.length, historyIndex + (event.key === "ArrowUp" ? -1 : 1)));
+    commandInput.value = history[historyIndex] ?? historyDraft;
+  });
+  commandForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!unlocked || working || status?.status !== "online") return;
+    const command = commandInput.value.trim().replace(/^\//, "");
+    if (!command || command.length > 512 || /[\x00-\x1f\x7f]/.test(command)) {
+      notice.textContent = "Enter a single Minecraft command of up to 512 characters.";
+      return;
+    }
+    if (command !== "list" && command !== "seed" && !window.confirm("Send this command to the Minecraft server?\n\n" + command)) return;
+    const session = generation;
+    history.push(command);
+    if (history.length > 40) history.shift();
+    historyIndex = history.length;
+    historyDraft = "";
+    commandInput.value = "";
+    commandInput.focus();
+    void run(async () => {
+      try {
+        const result = await request<{ response: string }>("/api/rcon", "POST", { command });
+        addConsoleResult(command, result.response);
+        return "Command response received.";
+      } catch (error) {
+        if (session === generation) {
+          addConsoleResult(command, error instanceof Error ? error.message : "Command failed.", true);
+          return "No successful response. Check server state before retrying.";
+        }
+        return;
+      }
+    });
+  });
+
+  async function refreshVersions(): Promise<void> {
+    element("version-current").textContent = "Checking available releases…";
+    element("version-list").replaceChildren();
+    const session = generation;
+    try {
+      const { platform, installedVersion, versions } = await request<{ platform: string; installedVersion: string | null; versions: string[] }>("/api/software/versions");
+      element("version-current").textContent = platform + " · " + (installedVersion || "Not installed");
+      list("version-list", versions.map((version) => {
+        const row = document.createElement("li");
+        row.textContent = version + (version === installedVersion ? " · Installed" : "");
+        return row;
+      }), "No releases available.");
+    } catch (error) {
+      if (session === generation) element("version-current").textContent = error instanceof Error ? error.message : "Version list unavailable.";
+    }
+  }
+
+  element<HTMLFormElement>("mod-search").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const query = element<HTMLInputElement>("mod-query").value.trim();
+    if (working || !unlocked || !query) return;
+    const session = generation;
+    element("mod-results").replaceChildren();
+    element("mod-state").textContent = "Searching Modrinth…";
+    void run(async () => {
+      try {
+        const { projects } = await request<{ projects: Array<{ id: string; title: string; description: string }> }>("/api/software/mods?" + new URLSearchParams({ q: query }));
+        list("mod-results", projects.map((project) => {
+          const row = document.createElement("li");
+          const link = document.createElement("a");
+          link.href = "https://modrinth.com/project/" + encodeURIComponent(project.id);
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = project.title;
+          const description = document.createElement("span");
+          description.className = "muted";
+          description.textContent = project.description;
+          row.append(link, description);
+          return row;
+        }), "No matching projects.");
+        element("mod-state").textContent = projects.length + " matching projects. Check individual files and dependencies before installing.";
+      } catch (error) {
+        if (session === generation) element("mod-state").textContent = error instanceof Error ? error.message : "Search unavailable.";
+      }
+    }, false);
+  });
 
   function inventoryRows(items: SavedItem[]): HTMLElement[] {
     return items.map((item) => {

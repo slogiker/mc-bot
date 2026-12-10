@@ -6,9 +6,11 @@ export interface RconResult {
   response: string;
 }
 
+interface RconOptions { retry?: boolean }
+
 export interface IRconService {
   execute(command: string): Promise<RconResult>;
-  sendCommand(command: string): Promise<{ success: boolean; response: string; error?: string }>;
+  sendCommand(command: string, options?: RconOptions): Promise<{ success: boolean; response: string; error?: string }>;
   isConnected(): Promise<boolean>;
   disconnect(): Promise<void>;
 }
@@ -56,14 +58,15 @@ export class RconService implements IRconService {
     }
   }
 
-  async execute(command: string): Promise<RconResult> {
+  async execute(command: string, { retry = true }: RconOptions = {}): Promise<RconResult> {
     try {
       const client = await this.getClient();
       const response = await client.send(command);
       return { success: true, response };
     } catch (err: any) {
-      logger.warn(`RCON command '${command}' failed: ${err.message}. Attempting reconnect...`);
+      logger.warn(`RCON command failed: ${err.message}. ${retry ? "Attempting reconnect..." : "Not retrying."}`);
       await this.disconnect();
+      if (!retry) return { success: false, response: `RCON Error: ${err.message}` };
 
       // Retry once with a fresh connection
       try {
@@ -77,8 +80,8 @@ export class RconService implements IRconService {
     }
   }
 
-  async sendCommand(command: string): Promise<{ success: boolean; response: string; error?: string }> {
-    const res = await this.execute(command);
+  async sendCommand(command: string, options?: RconOptions): Promise<{ success: boolean; response: string; error?: string }> {
+    const res = await this.execute(command, options);
     return {
       success: res.success,
       response: res.response,
