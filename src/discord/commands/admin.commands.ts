@@ -1,3 +1,4 @@
+import { ModerationAction, ModerationService } from "../../minecraft/moderation.service";
 import { SlashCommandBuilder } from "discord.js";
 import { CommandModule } from "./types";
 import { MinecraftService } from "../../minecraft/minecraft.service";
@@ -8,7 +9,8 @@ export function createAdminCommands(
   minecraftService: MinecraftService,
   rconService: IRconService,
   configService: IConfigService,
-  syncCallback?: () => Promise<void>
+  syncCallback?: () => Promise<void>,
+  moderation?: ModerationService
 ): CommandModule[] {
   const cmdCmd: CommandModule = {
     data: new SlashCommandBuilder()
@@ -77,31 +79,28 @@ export function createAdminCommands(
     }
   };
 
-  const whitelistAddCmd: CommandModule = {
-    data: new SlashCommandBuilder()
-      .setName("whitelist_add")
-      .setDescription("Add a player to the Minecraft server whitelist")
-      .addStringOption((opt) =>
-        opt.setName("player").setDescription("Minecraft username").setRequired(true)
-      ),
+  const quickActions: Array<[string, ModerationAction, string]> = [
+    ["whitelist_add", "whitelist-add", "Add a player to the Minecraft whitelist"],
+    ["whitelist_remove", "whitelist-remove", "Remove a player from the Minecraft whitelist"],
+    ["kick", "kick", "Kick a connected Minecraft player"]
+  ];
+  const moderationCommands: CommandModule[] = quickActions.map(([name, action, description]) => ({
+    data: new SlashCommandBuilder().setName(name).setDescription(description)
+      .addStringOption((opt) => opt.setName("player").setDescription("Minecraft username").setRequired(true)),
     roleLevel: "mod",
     async execute(interaction) {
-      await interaction.deferReply();
-      const player = interaction.options.getString("player", true);
-      const isOnline = await minecraftService.isRunning();
-
-      if (isOnline) {
-        const res = await rconService.sendCommand(`whitelist add ${player}`);
-        if (res.success) {
-          await interaction.editReply(`✅ Added \`${player}\` to whitelist: ${res.response}`);
-        } else {
-          await interaction.editReply(`❌ Failed to whitelist player: ${res.error}`);
-        }
-      } else {
-        await interaction.editReply("⚠️ Server is offline: start server to apply whitelist additions.");
+      await interaction.deferReply({ ephemeral: true });
+      if (!moderation || !await minecraftService.isRunning()) {
+        await interaction.editReply("Moderation needs a running Minecraft server."); return;
+      }
+      try {
+        const result = await moderation.execute({ action, player: interaction.options.getString("player", true) }, "discord:" + interaction.user.id);
+        await interaction.editReply({ content: (result.transportSuccess ? result.response.slice(0, 1700) || "Minecraft replied without output." : "No reliable response; verify the result before retrying."), allowedMentions: { parse: [] } });
+      } catch (error) {
+        await interaction.editReply(error instanceof Error ? error.message : "Moderation failed.");
       }
     }
-  };
+  }));
 
   const setIpCmd: CommandModule = {
     data: new SlashCommandBuilder()
@@ -121,5 +120,5 @@ export function createAdminCommands(
     }
   };
 
-  return [cmdCmd, syncCmd, reloadConfigCmd, whitelistAddCmd, setIpCmd];
+  return [cmdCmd, syncCmd, reloadConfigCmd, ...moderationCommands, setIpCmd];
 }

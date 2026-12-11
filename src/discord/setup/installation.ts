@@ -2,19 +2,24 @@ import { ChatInputCommandInteraction, SlashCommandSubcommandBuilder } from "disc
 import { IConfigService } from "../../config/types";
 import { InstallerService, ServerInstallOptions } from "../../integrations/installer.service";
 import { VersionService } from "../../integrations/version.service";
+import { SoftwareService, downloadToFile } from "../../integrations/software.service";
+import { assertJarOnlyAllowed } from "../../integrations/upgrade-preview";
+import * as path from "node:path";
 
 export function addInstallOptions(subcommand: SlashCommandSubcommandBuilder): SlashCommandSubcommandBuilder {
   return subcommand
     .setName("install")
     .setDescription("Install Minecraft server software and configure the world")
     .addStringOption((option) => option
-      .setName("version").setDescription("Minecraft version, for example 1.21.1 or latest").setRequired(true))
+      .setName("version").setDescription("Minecraft version, for example 26.4 or latest").setRequired(true))
     .addStringOption((option) => option
       .setName("type").setDescription("Server software, Paper by default")
       .addChoices(
         { name: "Paper", value: "paper" },
         { name: "Vanilla", value: "vanilla" },
-        { name: "Fabric", value: "fabric" }
+        { name: "Fabric", value: "fabric" },
+        { name: "Forge (fresh install)", value: "forge" },
+        { name: "NeoForge (fresh install)", value: "neoforge" }
       ))
     .addStringOption((option) => option
       .setName("difficulty").setDescription("World difficulty")
@@ -40,18 +45,26 @@ export async function setupInstallation(
   interaction: ChatInputCommandInteraction,
   config: IConfigService,
   installer: InstallerService,
-  versions: VersionService
+  versions: VersionService,
+  software?: SoftwareService,
+  serverDirectory?: () => string
 ): Promise<void> {
   const options = interaction.options;
   const platform = (options.getString("type") ?? "paper") as ServerInstallOptions["platform"];
   const requestedVersion = options.getString("version", true).trim();
   const seed = options.getString("seed") ?? undefined;
   if (!/^(latest|[0-9][a-zA-Z0-9.-]*)$/.test(requestedVersion) || (seed && /[\r\n\\]/.test(seed))) {
-    await interaction.editReply("Enter a Minecraft version such as 1.21.1 or latest and a single-line seed without backslashes.");
+    await interaction.editReply("Enter a Minecraft version such as 26.4 or latest and a single-line seed without backslashes.");
     return;
   }
 
   try {
+    const configured = config.getBotConfig().installed_platform;
+    if (configured && configured !== platform) {
+      await interaction.editReply("Changing loaders in-place is disabled. Install to a separate empty server directory.");
+      return;
+    }
+    if (serverDirectory && platform !== "forge" && platform !== "neoforge") await assertJarOnlyAllowed(serverDirectory());
     await interaction.editReply("Resolving Minecraft server download…");
     const version = requestedVersion === "latest"
       ? (await versions.getVersions(platform, 1))[0]
@@ -63,7 +76,7 @@ export async function setupInstallation(
     }
 
     await interaction.editReply(`Installing ${platform} ${version}…`);
-    await installer.installServer(url, {
+    const installOptions: ServerInstallOptions = {
       platform,
       version,
       seed,
@@ -71,7 +84,28 @@ export async function setupInstallation(
       maxPlayers: options.getInteger("max_players") ?? undefined,
       viewDistance: options.getInteger("view_distance") ?? undefined,
       whiteList: options.getBoolean("whitelist") ?? undefined
-    });
+    };
+
+    if (platform === "forge" || platform === "neoforge") {
+      await installer.installServer(url, installOptions);
+    } else if (software && serverDirectory) {
+      // Same staged path as the dashboard: nothing replaces server.jar unless the
+      // download verified as a jar, and the previous jar is kept.
+      const directory = serverDirectory();
+      const result = await software.install(version, {
+        serverDirectory: directory,
+        rollbackDirectory: path.join(directory, "software-rollback"),
+        download: async (_target, destination) => downloadToFile(url, destination)
+      });
+      if (!result.success) {
+        await interaction.editReply(`Installation failed. ${result.message}`);
+        return;
+      }
+      await installer.acceptEula();
+      await installer.configureServerProperties(installOptions);
+    } else {
+      await installer.installServer(url, installOptions);
+    }
 
     await config.updateBotConfig((draft) => {
       draft.installed_version = version;

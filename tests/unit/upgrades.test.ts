@@ -141,6 +141,26 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
   });
 
   describe("DatapackService", () => {
+    it.each([["1.20.4", 26, "functions"], ["1.20.6", 41, "functions"], ["1.21.1", 48, "function"], ["1.21.8", 81, "function"]])(
+      "uses pack_format %2$s and the %3$s folder layout for Minecraft %1$s",
+      async (version, data, folder) => {
+        mockConfigService.getBotConfig.mockReturnValue({ server_directory: testDir, installed_version: version });
+        expect(await datapackService.ensureDatapackInstalled()).toBe(true);
+        const datapackDir = path.join(testDir, "world", "datapacks", "mc-bot");
+        expect(JSON.parse(await fs.readFile(path.join(datapackDir, "pack.mcmeta"), "utf8")).pack).toEqual({ pack_format: data, description: expect.any(String) });
+        expect(await fs.readFile(path.join(datapackDir, "data", "minecraft", "tags", folder, "load.json"), "utf8")).toContain("mcbot:load");
+        expect(await fs.readFile(path.join(datapackDir, "data", "mcbot", folder, "load.mcfunction"), "utf8")).toContain("scoreboard objectives add mcbot_deaths");
+      }
+    );
+
+    it.each([["26.1", 101, 1], ["26.1.1", 101, 1], ["26.1.2", 101, 1], ["26.2", 107, 1], ["26.3", 121, 0], ["26.4", 129, 0], ["1.21.11", 94, 1]])(
+      "writes the correct datapack format for Minecraft %s", async (version, major, minor) => {
+        mockConfigService.getBotConfig.mockReturnValue({ server_directory: testDir, installed_version: version });
+        expect(await datapackService.ensureDatapackInstalled()).toBe(true);
+        const metadata = JSON.parse(await fs.readFile(path.join(testDir, "world", "datapacks", "mc-bot", "pack.mcmeta"), "utf8"));
+        expect(metadata.pack).toMatchObject({ min_format: [major, minor], max_format: [major, minor] });
+      }
+    );
     it("provisions the mc-bot telemetry datapack structure into the world folder", async () => {
       const worldDir = path.join(testDir, "world");
       await fs.mkdir(worldDir, { recursive: true });
@@ -236,6 +256,8 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
       expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
       const html = await page.text();
       expect(html).toContain("Minecraft server dashboard");
+      expect(html).toMatch(/<form id="console-form">[\s\S]*?id="console-command"[\s\S]*?<\/form>/);
+      expect(html).toContain('id="console-output"');
       expect(html).not.toContain("secret_admin_token");
 
       const blockedAction = await fetch("http://127.0.0.1:3457/api/server/start", { method: "POST" });
@@ -249,6 +271,7 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
       expect((await fetch("http://127.0.0.1:3457/api/settings", { headers: reader })).status).toBe(401);
       expect((await fetch("http://127.0.0.1:3457/api/players/Steve/inventory", { headers: reader })).status).toBe(401);
       expect((await fetch("http://127.0.0.1:3457/api/server/start", { method: "POST", headers: reader })).status).toBe(401);
+      expect((await fetch("http://127.0.0.1:3457/api/rcon", { method: "POST", headers: reader, body: '{"command":"list"}' })).status).toBe(401);
 
       mockConfigService.updateUserConfig = vi.fn(async (update) => {
         update(mockConfigService.getUserConfig());
@@ -309,6 +332,18 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
       });
       expect(startRes.status).toBe(200);
       expect(await minecraftService.isRunning()).toBe(true);
+
+      const consoleRequest = (command: string) => fetch("http://127.0.0.1:3458/api/rcon", {
+        method: "POST", headers, body: JSON.stringify({ command })
+      });
+      vi.mocked(rconService.sendCommand).mockClear();
+      expect((await consoleRequest("  ")).status).toBe(400);
+      expect((await consoleRequest("x".repeat(513))).status).toBe(400);
+      expect(rconService.sendCommand).not.toHaveBeenCalled();
+      const commandResult = await consoleRequest("list");
+      expect(commandResult.status).toBe(200);
+      expect(await commandResult.json()).toMatchObject({ response: expect.stringContaining("Steve") });
+      expect(rconService.sendCommand).toHaveBeenCalledExactlyOnceWith("list", { retry: false });
 
       // 3. Backups route
       const backupRes = await fetch("http://127.0.0.1:3458/api/backups", { headers });

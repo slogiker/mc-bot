@@ -6,16 +6,31 @@ import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { finished } from "node:stream/promises";
 import { ConfigService } from "../../src/config";
 import { DatapackService } from "../../src/minecraft/datapack.service";
 import { ChunkMapService } from "../../src/minecraft/chunk-map.service";
 import { VersionService } from "../../src/integrations/version.service";
+import { loaderCatalog } from "../../src/integrations/loader-catalog";
+import { JreService } from "../../src/integrations/jre.service";
+import { installLoader, resolveInstalledLoader } from "../../src/integrations/forge-loader.service";
 import { RconService } from "../../src/minecraft/rcon.service";
 
-const platform = process.argv.includes("--fabric") ? "fabric" : "vanilla";
-const minecraftVersion = platform === "fabric" ? "26.4" : "1.21.1";
-const deadline = AbortSignal.timeout(180_000);
+const platform = (["fabric", "forge", "neoforge"] as const).find((name) => process.argv.includes("--" + name)) ?? "vanilla";
+const minecraftVersion = process.env.SMOKE_MINECRAFT_VERSION || (platform === "fabric" ? "26.4" : "1.21.1");
+const controller = new AbortController();
+const deadline = controller.signal;
+let passed = false;
+process.once("beforeExit", () => {
+  if (!passed && !process.exitCode) {
+    console.error("Minecraft smoke ended before all assertions completed.");
+    process.exitCode = 1;
+  }
+});
+const watchdog = setTimeout(() => {
+  controller.abort(new Error("Minecraft smoke exceeded seven minutes."));
+  console.error("Minecraft smoke exceeded seven minutes.");
+  process.exitCode = 1;
+}, 420_000);
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { signal: deadline });
@@ -60,8 +75,20 @@ async function smoke(): Promise<void> {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "mc-bot-java-smoke-"));
   const server = path.join(temp, "mc-server");
   try {
-    await fs.mkdir(server);
-    await fs.writeFile(path.join(server, "server.jar"), await (platform === "fabric" ? downloadFabric() : downloadVanilla()));
+    const usesArgfile = platform === "forge" || platform === "neoforge";
+    const java = await new JreService(temp).getJavaExecutable(minecraftVersion);
+    let loaderArgs: string[] | undefined;
+    if (usesArgfile) {
+      const release = await loaderCatalog.resolve(platform, minecraftVersion);
+      assert(release, "No matching loader artifact");
+      await installLoader(release, server, java);
+      const installed = await resolveInstalledLoader(server, platform, minecraftVersion);
+      assert.equal(installed?.loaderVersion, release.loaderVersion);
+      loaderArgs = ["@" + release.argfile, "nogui"];
+    } else {
+      await fs.mkdir(server);
+      await fs.writeFile(path.join(server, "server.jar"), await (platform === "fabric" ? downloadFabric() : downloadVanilla()));
+    }
     await fs.writeFile(path.join(server, "eula.txt"), "eula=true\n");
     const password = randomBytes(24).toString("hex");
     const port = await pickRconPort();
@@ -75,25 +102,29 @@ async function smoke(): Promise<void> {
     await config.updateBotConfig((bot) => { bot.installed_version = minecraftVersion; bot.installed_platform = platform; });
     assert(await new DatapackService(config, temp).ensureDatapackInstalled());
 
-    const child = spawn("java", ["-Xms512M", "-Xmx1G", "-jar", "server.jar", "nogui"], {
+    const child = spawn(java, ["-XX:ActiveProcessorCount=2", "-Xms512M", "-Xmx1500M", ...(loaderArgs ?? ["-jar", "server.jar", "nogui"])], {
       cwd: server, stdio: ["pipe", "pipe", "pipe"]
     });
     let log = "";
+    child.once("error", (error) => controller.abort(error));
     let ready = false;
+    let rconListening = false;
     const capture = (chunk: Buffer) => {
       log = (log + chunk.toString("utf8")).slice(-12000);
-      ready ||= log.includes("Thread RCON Listener started");
+      ready ||= /Done \(/.test(log);
+      rconListening ||= log.includes("Thread RCON Listener started");
     };
     child.stdout.on("data", capture);
     child.stderr.on("data", capture);
     const exited = once(child, "exit");
     const rcon = new RconService("127.0.0.1", port, () => password);
     try {
-      while (!ready) {
+      while (!ready || !rconListening) {
         deadline.throwIfAborted();
         assert.equal(child.exitCode, null, log);
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
+      await fs.stat(path.join(server, "world", "level.dat"));
       const packs = await rcon.sendCommand("datapack list enabled");
       assert(packs.success && packs.response.includes("file/mc-bot"), packs.response);
       const setScore = await rcon.sendCommand("scoreboard players set mcbot_smoke mcbot_playtime 42");
@@ -116,13 +147,16 @@ async function smoke(): Promise<void> {
         [-1, 0].map((z) => map.readRegion("overworld", x, z))
       ));
       assert(regions.some((region) => region.length > 0), "No saved chunks were read from the world.");
-      child.stdin.end("stop\n");
-      await finished(child.stdin);
+      console.log(`${platform}: RCON, datapack and saved region assertions passed; stopping JVM.`);
+      await rcon.disconnect();
+      child.stdin.write("stop\n");
+      deadline.throwIfAborted();
       const [code] = await Promise.race([
         exited,
         once(deadline, "abort").then(() => { throw deadline.reason; })
       ]);
       assert.equal(code, 0, log);
+      passed = true;
       console.log(`${platform} ${minecraftVersion} smoke passed: datapack, RCON, and saved chunk map.`);
     } catch (error) {
       console.error(log);
@@ -142,4 +176,4 @@ async function smoke(): Promise<void> {
 void smoke().catch((error: unknown) => {
   console.error(error);
   process.exitCode = 1;
-});
+}).finally(() => clearTimeout(watchdog));

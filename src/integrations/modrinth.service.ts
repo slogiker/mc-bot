@@ -47,8 +47,8 @@ export class ModrinthService {
       const facets: string[][] = [];
       if (platform === "paper") {
         facets.push(["categories:paper", "categories:spigot", "categories:bukkit"]);
-      } else if (platform === "fabric") {
-        facets.push(["categories:fabric"]);
+      } else if (platform === "fabric" || platform === "forge" || platform === "neoforge") {
+        facets.push([`categories:${platform}`]);
       }
       if (facets.length > 0) {
         params.append("facets", JSON.stringify(facets));

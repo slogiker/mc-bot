@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { BotDatabase } from "./storage/bot-database";
 import { ChunkMapService } from "./minecraft/chunk-map.service";
+import { ModerationService } from "./minecraft/moderation.service";
 import path from "path";
 import { AppLifecycle, AppState } from "./core/types";
 import { logger } from "./core/logger";
@@ -20,6 +21,8 @@ import { ModrinthService } from "./integrations/modrinth.service";
 import { PlayitService } from "./integrations/playit.service";
 import { InstallerService } from "./integrations/installer.service";
 import { VersionService } from "./integrations/version.service";
+import { SoftwareService } from "./integrations/software.service";
+import { RestoreService } from "./backups/restore.service";
 import { DiscordBot } from "./discord/client";
 import { PlayerStatsService } from "./minecraft/stats.service";
 import { DatapackService } from "./minecraft/datapack.service";
@@ -51,6 +54,8 @@ export class Application implements AppLifecycle {
   public playitService!: PlayitService;
   public installerService!: InstallerService;
   public versionService!: VersionService;
+  public softwareService!: SoftwareService;
+  public restoreService!: RestoreService;
   public playerStatsService!: PlayerStatsService;
   public datapackService!: DatapackService;
   public adminApi?: AdminApiServer;
@@ -88,12 +93,8 @@ export class Application implements AppLifecycle {
     }
 
     // 2. Log Dispatcher & RCON
-    const logFilePath = path.join(
-      projectRoot,
-      this.configService.getBotConfig().server_directory,
-      "logs",
-      "latest.log"
-    );
+    const serverDirectory = () => path.resolve(projectRoot, this.configService.getBotConfig().server_directory);
+    const logFilePath = path.join(serverDirectory(), "logs", "latest.log");
     this.logDispatcher = new LogDispatcher(logFilePath);
 
     const env = this.configService.getEnvConfig();
@@ -187,6 +188,15 @@ export class Application implements AppLifecycle {
     });
     this.installerService = new InstallerService(this.configService, projectRoot);
     this.versionService = new VersionService();
+    this.softwareService = new SoftwareService({
+      getLatestVersion: async (platform) => (await this.versionService.getVersions(platform, 1))[0] ?? null
+    });
+    this.restoreService = new RestoreService();
+
+    const moderation = isSimulate ? undefined : new ModerationService(this.rconService, path.join(projectRoot, "data", "moderation.jsonl"), {
+      canModerate: (actor) => actor === "dashboard:operator" || /^discord:[0-9]+$/.test(actor),
+      isOwner: (actor) => actor === "dashboard:operator"
+    });
 
     // 8. Player Telemetry & Datapack Services
     this.playerStatsService = new PlayerStatsService(
@@ -213,6 +223,12 @@ export class Application implements AppLifecycle {
           playerStatsService: this.playerStatsService,
           rconService: this.rconService,
           playitService: this.playitService,
+          versionService: this.versionService,
+          modrinthService: this.modrinthService,
+          softwareService: this.softwareService,
+          restoreService: this.restoreService,
+          moderation,
+          serverDirectory,
           chunkMapService: new ChunkMapService(this.configService, projectRoot)
         },
         {
@@ -242,6 +258,10 @@ export class Application implements AppLifecycle {
         playitService: this.playitService,
         installerService: this.installerService,
         versionService: this.versionService,
+        softwareService: this.softwareService,
+        logDispatcher: this.logDispatcher,
+        moderation,
+        serverDirectory,
         playerStatsService: this.playerStatsService
       });
 

@@ -7,6 +7,7 @@ import { ServerStateManager } from "./state";
 import { LogDispatcher } from "./log-dispatcher";
 import { IConfigService } from "../config/types";
 import { JreService } from "../integrations/jre.service";
+import { resolveInstalledLoader } from "../integrations/forge-loader.service";
 import { logger } from "../core/logger";
 
 const execFileAsync = util.promisify(execFile);
@@ -77,14 +78,22 @@ export class TmuxServerManager implements IServerManager {
     }
 
     const serverDir = this.getServerDir();
-    const jarPath = path.join(serverDir, "server.jar");
+    const botConfig = this.configService.getBotConfig();
+    const platform = botConfig.installed_platform;
+    let argfile: string | undefined;
+    if (platform === "forge" || platform === "neoforge") {
+      try { argfile = (await resolveInstalledLoader(serverDir, platform, botConfig.installed_version ?? ""))?.argfile; }
+      catch { return { success: false, message: "Installed loader metadata is invalid or does not match configuration." }; }
+      if (!argfile) return { success: false, message: "Installed loader metadata is missing." };
+    }
+    const jarPath = path.join(serverDir, argfile ?? "server.jar");
 
     const jarExists = await fs
       .access(jarPath)
       .then(() => true)
       .catch(() => false);
     if (!jarExists) {
-      const msg = `Server jar not found at ${jarPath}`;
+      const msg = `Server launch file not found at ${jarPath}`;
       logger.error(msg);
       return { success: false, message: msg };
     }
@@ -93,11 +102,13 @@ export class TmuxServerManager implements IServerManager {
     await this.runTmux(["kill-session", "-t", this.sessionName]);
 
     const userCfg = this.configService.getUserConfig();
-    const javaPath = await new JreService(this.projectRoot)
-      .getJavaExecutable(this.configService.getBotConfig().installed_version);
+    let javaPath: string;
+    try { javaPath = await new JreService(this.projectRoot).getJavaExecutable(botConfig.installed_version); }
+    catch (error) { return { success: false, message: error instanceof Error ? error.message : "Java could not be resolved." }; }
     const launchRes = await this.runTmux([
       "new-session", "-d", "-s", this.sessionName, "-c", serverDir, "--",
-      javaPath, `-Xms${userCfg.java_ram_min}`, `-Xmx${userCfg.java_ram_max}`, "-jar", "server.jar", "nogui"
+      javaPath, `-Xms${userCfg.java_ram_min}`, `-Xmx${userCfg.java_ram_max}`,
+      ...(argfile ? ["@" + argfile, "nogui"] : ["-jar", "server.jar", "nogui"])
     ]);
 
     if (!launchRes.success) {

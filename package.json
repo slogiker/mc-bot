@@ -11,6 +11,8 @@
     "test": "vitest run",
     "test:vanilla": "tsx tests/live/minecraft-smoke.ts",
     "test:fabric": "tsx tests/live/minecraft-smoke.ts --fabric",
+    "test:forge": "tsx tests/live/minecraft-smoke.ts --forge",
+    "test:neoforge": "tsx tests/live/minecraft-smoke.ts --neoforge",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

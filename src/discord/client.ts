@@ -8,6 +8,7 @@ import {
   EmbedBuilder,
   TextChannel
 } from "discord.js";
+import path from "path";
 import { logger } from "../core/logger";
 import { IConfigService } from "../config";
 import { MinecraftService } from "../minecraft/minecraft.service";
@@ -18,11 +19,16 @@ import { CommandModule } from "./commands/types";
 import { createControlCommands } from "./commands/control.commands";
 import { createInfoCommands } from "./commands/info.commands";
 import { createBackupCommands } from "./commands/backup.commands";
+import { createLogsCommand } from "./commands/logs.commands";
+import type { LogDispatcher } from "../minecraft/log-dispatcher";
 import { createAdminCommands } from "./commands/admin.commands";
 import { createLinkCommands } from "./commands/link.commands";
 import { createModsCommands } from "./commands/mods.commands";
+import { ModerationService } from "../minecraft/moderation.service";
+import { createEventCommands } from "./commands/events.commands";
 import { createSettingsCommands } from "./commands/settings.commands";
 import { createSetupCommands } from "./commands/setup.commands";
+import { SoftwareService } from "../integrations/software.service";
 import { createHelpCommands } from "./commands/help.commands";
 import { BackupService } from "../backups/backup.service";
 import { LinkService } from "../security/link.service";
@@ -46,7 +52,11 @@ export interface DiscordBotServices {
   playitService?: PlayitService;
   installerService?: InstallerService;
   versionService?: VersionService;
+  softwareService?: SoftwareService;
   playerStatsService?: PlayerStatsService;
+  logDispatcher?: LogDispatcher;
+  moderation?: ModerationService;
+  serverDirectory?: () => string;
 }
 
 export class DiscordBot implements ICollisionNotifier {
@@ -88,6 +98,7 @@ export class DiscordBot implements ICollisionNotifier {
   }
 
   private registerCommands(): void {
+    const directory = this.services.serverDirectory ?? (() => path.resolve(this.services.configService.getBotConfig().server_directory));
     const list: CommandModule[] = [
       ...createControlCommands(this.services.minecraftService, this.controlPanel, this.services.configService),
       ...createInfoCommands(
@@ -99,20 +110,25 @@ export class DiscordBot implements ICollisionNotifier {
         this.services.linkService
       ),
       ...createBackupCommands(this.services.backupService),
+      ...(this.services.logDispatcher ? [createLogsCommand(this.services.logDispatcher)] : []),
       ...createAdminCommands(
         this.services.minecraftService,
         this.services.rconService,
         this.services.configService,
-        () => this.syncCommands()
+        () => this.syncCommands(),
+        this.services.moderation
       ),
       ...createLinkCommands(this.services.linkService, this.services.joinGuardService, this.services.mojangService),
-      ...createModsCommands(this.services.modrinthService, this.services.configService),
+      ...createModsCommands(this.services.modrinthService, this.services.configService, this.services.versionService, directory),
       ...createSettingsCommands(this.services.configService),
+      ...createEventCommands(),
       ...createSetupCommands(
         this.services.configService,
         this.services.installerService,
         this.services.versionService,
-        () => this.services.minecraftService.isRunning()
+        () => this.services.minecraftService.isRunning(),
+        this.services.softwareService,
+        directory
       )
     ];
 
