@@ -16,6 +16,8 @@ import { IRconService } from "../minecraft/rcon.service";
 import { PlayitService } from "../integrations/playit.service";
 import { VersionService } from "../integrations/version.service";
 import { ModrinthService } from "../integrations/modrinth.service";
+import { ModerationService, ModerationAction } from "../minecraft/moderation.service";
+import { assertJarOnlyAllowed, previewUpgrade, upgradeVersionPattern } from "../integrations/upgrade-preview";
 import { SoftwareService, downloadToFile } from "../integrations/software.service";
 import { RestoreService } from "../backups/restore.service";
 import { pipeline } from "node:stream/promises";
@@ -46,6 +48,7 @@ export interface AdminApiServices {
   modrinthService?: ModrinthService;
   softwareService?: SoftwareService;
   restoreService?: RestoreService;
+  moderation?: ModerationService;
   /** Absolute path of the Minecraft server directory. */
   serverDirectory?: () => string;
 }
@@ -266,10 +269,26 @@ export class AdminApiServer {
       return;
     }
 
+    if (pathname === "/api/moderation" && (req.method === "GET" || req.method === "POST")) {
+      const service = this.services.moderation;
+      if (!service) throw new RequestError(503, "Moderation is unavailable.");
+      if (req.method === "GET") {
+        this.sendJson(res, 200, { records: (await service.history()).slice(-50).reverse() });
+        return;
+      }
+      const { action, player } = await this.parseBody(req);
+      if (typeof action !== "string" || !["kick", "whitelist-add", "whitelist-remove", "ban", "pardon", "op", "deop"].includes(action)
+        || typeof player !== "string" || !/^[A-Za-z0-9_]{1,16}$/.test(player)) throw new RequestError(400, "Invalid action or player name.");
+      if (!await this.services.minecraftService.isRunning()) throw new RequestError(409, "Minecraft must be running.");
+      const result = await service.execute({ action: action as ModerationAction, player }, "dashboard:operator");
+      this.sendJson(res, 200, result);
+      return;
+    }
+
     if (req.method === "GET" && pathname === "/api/software/versions") {
       const { installed_platform, installed_version } = this.services.configService.getBotConfig();
       const platform = installed_platform || "unknown";
-      const versions = platform === "paper" || platform === "fabric" || platform === "vanilla"
+      const versions = platform === "paper" || platform === "fabric" || platform === "vanilla" || platform === "forge" || platform === "neoforge"
         ? await (this.services.versionService ?? new VersionService()).getAllVersions(platform) : [];
       this.sendJson(res, 200, { platform, installedVersion: installed_version || null, versions });
       return;
@@ -279,13 +298,13 @@ export class AdminApiServer {
       const { installed_platform, installed_version } = this.services.configService.getBotConfig();
       const query = (parsedUrl.searchParams.get("q") ?? "").trim();
       if (query.length > 100) throw new RequestError(400, "Search query is too long");
-      if (!query || !installed_version || (installed_platform !== "fabric" && installed_platform !== "paper")) {
+      if (!query || !installed_version || (installed_platform !== "fabric" && installed_platform !== "paper" && installed_platform !== "forge" && installed_platform !== "neoforge")) {
         this.sendJson(res, 200, { projects: [] });
         return;
       }
       const service = this.services.modrinthService ?? new ModrinthService();
       const hits = await service.search(query, 10, installed_platform);
-      const loaders = installed_platform === "paper" ? ["paper", "spigot", "bukkit"] : ["fabric"];
+      const loaders = installed_platform === "paper" ? ["paper", "spigot", "bukkit"] : [installed_platform];
       const results = await Promise.all(hits.slice(0, 10).map(async (hit) => {
         if (hit.projectType !== "mod" || !hit.slug || !hit.title || typeof hit.description !== "string") return null;
         for (const loader of loaders) {
@@ -296,6 +315,22 @@ export class AdminApiServer {
         return null;
       }));
       this.sendJson(res, 200, { projects: results.filter((project) => project !== null) });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/software/upgrade-preview") {
+      const directory = this.services.serverDirectory?.();
+      const target = parsedUrl.searchParams.get("version") ?? "";
+      const { installed_platform: platform } = this.services.configService.getBotConfig();
+      if (!directory) throw new RequestError(503, "Upgrade preview is unavailable.");
+      if (!platform || !upgradeVersionPattern.test(target)) throw new RequestError(400, "Provide a target release for an installed platform.");
+      try {
+        const preview = await previewUpgrade(directory, platform, target);
+        this.sendJson(res, 200, { ...preview, readOnly: true });
+      } catch (error) {
+        logger.warn("Upgrade preview failed:", error);
+        throw new RequestError(503, "The installed add-ons could not be checked. No files were changed.");
+      }
       return;
     }
 
@@ -338,9 +373,12 @@ export class AdminApiServer {
       }
 
       const platform = installed_platform;
+      const directory = resolveServerDirectory();
+      try { await assertJarOnlyAllowed(directory); }
+      catch (error) { throw new RequestError(409, error instanceof Error ? error.message : "Could not check installed add-ons."); }
       const result = await software.install(version, {
-        serverDirectory: resolveServerDirectory(),
-        rollbackDirectory: path.join(resolveServerDirectory(), "software-rollback"),
+        serverDirectory: directory,
+        rollbackDirectory: path.join(directory, "software-rollback"),
         download: async (target, destination) => {
           const url = await versionService.getDownloadUrl(platform, target);
           if (!url) throw new Error(`No ${platform} download is published for ${target}.`);

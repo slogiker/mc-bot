@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { BotDatabase } from "./storage/bot-database";
 import { ChunkMapService } from "./minecraft/chunk-map.service";
+import { ModerationService } from "./minecraft/moderation.service";
 import path from "path";
 import { AppLifecycle, AppState } from "./core/types";
 import { logger } from "./core/logger";
@@ -92,12 +93,8 @@ export class Application implements AppLifecycle {
     }
 
     // 2. Log Dispatcher & RCON
-    const logFilePath = path.join(
-      projectRoot,
-      this.configService.getBotConfig().server_directory,
-      "logs",
-      "latest.log"
-    );
+    const serverDirectory = () => path.resolve(projectRoot, this.configService.getBotConfig().server_directory);
+    const logFilePath = path.join(serverDirectory(), "logs", "latest.log");
     this.logDispatcher = new LogDispatcher(logFilePath);
 
     const env = this.configService.getEnvConfig();
@@ -196,6 +193,11 @@ export class Application implements AppLifecycle {
     });
     this.restoreService = new RestoreService();
 
+    const moderation = isSimulate ? undefined : new ModerationService(this.rconService, path.join(projectRoot, "data", "moderation.jsonl"), {
+      canModerate: (actor) => actor === "dashboard:operator" || /^discord:[0-9]+$/.test(actor),
+      isOwner: (actor) => actor === "dashboard:operator"
+    });
+
     // 8. Player Telemetry & Datapack Services
     this.playerStatsService = new PlayerStatsService(
       this.configService,
@@ -225,10 +227,8 @@ export class Application implements AppLifecycle {
           modrinthService: this.modrinthService,
           softwareService: this.softwareService,
           restoreService: this.restoreService,
-          serverDirectory: () => {
-            const configured = this.configService.getBotConfig().server_directory;
-            return path.isAbsolute(configured) ? configured : path.join(projectRoot, configured);
-          },
+          moderation,
+          serverDirectory,
           chunkMapService: new ChunkMapService(this.configService, projectRoot)
         },
         {
@@ -260,6 +260,8 @@ export class Application implements AppLifecycle {
         versionService: this.versionService,
         softwareService: this.softwareService,
         logDispatcher: this.logDispatcher,
+        moderation,
+        serverDirectory,
         playerStatsService: this.playerStatsService
       });
 

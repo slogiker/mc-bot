@@ -3,9 +3,11 @@ import path from "path";
 import crypto from "crypto";
 import { IConfigService } from "../config/types";
 import { logger } from "../core/logger";
+import { installPinnedLoader } from "./forge-loader.service";
+import { JreService } from "./jre.service";
 
 export interface ServerInstallOptions {
-  platform: "paper" | "vanilla" | "fabric";
+  platform: "paper" | "vanilla" | "fabric" | "forge" | "neoforge";
   version: string;
   difficulty?: "peaceful" | "easy" | "normal" | "hard";
   seed?: string;
@@ -26,16 +28,14 @@ export class InstallerService {
     return path.isAbsolute(rawDir) ? rawDir : path.join(this.projectRoot, rawDir);
   }
 
-  async acceptEula(): Promise<void> {
-    const serverDir = this.getServerDir();
+  async acceptEula(serverDir = this.getServerDir()): Promise<void> {
     await fs.mkdir(serverDir, { recursive: true });
     const eulaFile = path.join(serverDir, "eula.txt");
     await fs.writeFile(eulaFile, "# EULA accepted by MC-Bot\neula=true\n", "utf-8");
     logger.info("InstallerService: Accepted Minecraft EULA.");
   }
 
-  async configureServerProperties(options: ServerInstallOptions): Promise<void> {
-    const serverDir = this.getServerDir();
+  async configureServerProperties(options: ServerInstallOptions, serverDir = this.getServerDir()): Promise<void> {
     await fs.mkdir(serverDir, { recursive: true });
     const propsPath = path.join(serverDir, "server.properties");
 
@@ -99,6 +99,14 @@ export class InstallerService {
     options: ServerInstallOptions = { platform: "paper", version: "custom" }
   ): Promise<void> {
     const serverDir = this.getServerDir();
+    if (options.platform === "forge" || options.platform === "neoforge") {
+      const java = await new JreService(this.projectRoot).getJavaExecutable(options.version);
+      await installPinnedLoader(options.platform, options.version, serverDir, java, async (staging) => {
+        await this.acceptEula(staging);
+        await this.configureServerProperties(options, staging);
+      });
+      return;
+    }
     await fs.mkdir(serverDir, { recursive: true });
     const targetJar = path.join(serverDir, "server.jar");
 

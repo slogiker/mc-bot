@@ -43,6 +43,10 @@ jobs:
             java: '21'
           - platform: fabric
             java: '25'
+          - platform: forge
+            java: '21'
+          - platform: neoforge
+            java: '21'
     steps:
       - uses: actions/checkout@v6
         with:

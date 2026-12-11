@@ -3,12 +3,14 @@ import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { CommandModule } from "./types";
 import { ModrinthService } from "../../integrations/modrinth.service";
 import { IConfigService } from "../../config";
+import { previewUpgrade, upgradeVersionPattern } from "../../integrations/upgrade-preview";
 import { VersionService } from "../../integrations/version.service";
 
 export function createModsCommands(
   modrinthService: ModrinthService,
   configService: IConfigService,
-  versionService?: VersionService
+  versionService?: VersionService,
+  serverDirectory?: () => string
 ): CommandModule[] {
   const modSearchCmd: CommandModule = {
     data: new SlashCommandBuilder()
@@ -22,7 +24,7 @@ export function createModsCommands(
       await interaction.deferReply();
       const query = interaction.options.getString("query", true);
       const platform = configService.getBotConfig().installed_platform;
-      const compatiblePlatform = platform === "fabric" || platform === "paper" ? platform : undefined;
+      const compatiblePlatform = platform === "fabric" || platform === "paper" || platform === "forge" || platform === "neoforge" ? platform : undefined;
 
       const results = await modrinthService.search(query, 5, compatiblePlatform);
 
@@ -55,30 +57,40 @@ export function createModsCommands(
   const updateCmd: CommandModule = {
     data: new SlashCommandBuilder()
       .setName("update")
-      .setDescription("Check the installed version and whether a newer release exists"),
+      .setDescription("Preview server and add-on compatibility without changing files")
+      .addStringOption((opt) => opt.setName("version").setDescription("Target Minecraft release; defaults to available release")),
     roleLevel: "admin",
     async execute(interaction) {
       await interaction.deferReply({ ephemeral: true });
       const botConfig = configService.getBotConfig();
       const platform = botConfig.installed_platform;
       const installed = botConfig.installed_version || null;
-      if (!installed || (platform !== "paper" && platform !== "vanilla" && platform !== "fabric")) {
+      if (!installed || (platform !== "paper" && platform !== "vanilla" && platform !== "fabric" && platform !== "forge" && platform !== "neoforge")) {
         await interaction.editReply("📦 No installed Minecraft version is recorded yet. Use `/setup install` first.");
         return;
       }
 
-      const lines = [`📦 Installed: **${platform} ${installed}**`];
       try {
-        const latest = versionService ? (await versionService.getVersions(platform, 1))[0] ?? null : null;
-        lines.push(latest ? `🌐 Newest release: **${latest}**` : "🌐 Newest release: unavailable right now.");
-        lines.push(latest && latest !== installed
-          ? "A different release is published. Read its notes and take a backup before changing software."
-          : "This matches the newest published release.");
+        const requested = interaction.options.getString("version")?.trim();
+        const pinned = platform === "forge" || platform === "neoforge";
+        const target = requested || (pinned ? installed : (await versionService?.getVersions(platform, 1))?.[0]);
+        if (!serverDirectory || !target || !upgradeVersionPattern.test(target)) {
+          await interaction.editReply("Provide a valid target version, e.g. 1.21.1. No files were changed."); return;
+        }
+        const preview = await previewUpgrade(serverDirectory(), platform, target);
+        const lines = [`**${platform} ${installed} → ${target}**`,
+          ...(pinned ? ["Forge and NeoForge upgrades are not supported; only pinned fresh installs."] : []),
+          preview.blocked ? "Some add-ons need manual review." : "No blocker found by the add-on scan; startup has not been tested."];
+        for (const addon of preview.addons.slice(0, 10)) {
+          const value = addon.status === "candidate" ? addon.candidateFile + " · " + addon.candidateVersion : addon.reason;
+          lines.push((addon.installedFile + ": " + value).replace(/[\r\n]/g, " ").slice(0, 130));
+        }
+        if (preview.addons.length > 10) lines.push(`… ${preview.addons.length - 10} more.`);
+        lines.push("Preview only. No files were changed.");
+        await interaction.editReply({ content: lines.join("\n"), allowedMentions: { parse: [] } });
       } catch {
-        lines.push("🌐 Newest release: unavailable right now.");
+        await interaction.editReply("Could not check compatibility. No files were changed.");
       }
-      lines.push("Software changes are a dashboard operation; `/update` only reports.");
-      await interaction.editReply(lines.join("\n"));
     }
   };
 

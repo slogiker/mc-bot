@@ -181,6 +181,17 @@ export function renderDashboard(nonce: string): string {
             <dl id="stats-result"></dl>
           </section>
         </div>
+        <section class="panel">
+          <h2>Player moderation</h2>
+          <p class="muted">Actions require a running server. History records Minecraft’s response, not a guarantee of success.</p>
+          <form id="moderation-form">
+            <label>Minecraft username <input id="moderation-player" required pattern="[A-Za-z0-9_]{1,16}" maxlength="16"></label>
+            <label>Action <select id="moderation-action"><option value="kick">Kick</option><option value="whitelist-add">Add to whitelist</option><option value="whitelist-remove">Remove from whitelist</option><option value="ban">Ban</option><option value="pardon">Pardon</option><option value="op">Grant OP</option><option value="deop">Revoke OP</option></select></label>
+            <div class="actions"><button id="moderation-submit">Apply action</button><button id="moderation-history" type="button">Load action history</button></div>
+          </form>
+          <p id="moderation-state" role="status"></p>
+          <ul id="moderation-records" aria-label="Moderation history"></ul>
+        </section>
         <section class="panel inventory">
           <div class="heading"><h2>Saved inventory</h2><p id="inventory-status" class="muted" role="status"></p></div>
           <p class="muted">Read-only snapshot from disk. It may differ from what a connected player has right now.</p>
@@ -225,7 +236,12 @@ export function renderDashboard(nonce: string): string {
             <h2>Minecraft releases</h2>
             <p id="version-current" class="muted" role="status"></p>
             <p id="update-state" role="status"></p>
-            <button id="update-install" class="primary" type="button" hidden>Install and restart later</button>
+            <div class="actions">
+              <button id="update-preview" type="button" hidden>Preview add-on compatibility</button>
+              <button id="update-install" class="primary" type="button" hidden>Replace server JAR only</button>
+            </div>
+            <p id="update-preview-state" role="status"></p>
+            <ul id="update-preview-results" aria-label="Installed add-on compatibility"></ul>
             <ul id="version-list" aria-label="Available versions"></ul>
           </section>
           <section class="panel">

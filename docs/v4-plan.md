@@ -5,9 +5,26 @@ Status: migration in progress. Baseline: legacy `main` (`6f935e1`) and its `nas-
 
 **Release goal: behavior parity before new features.** Existing Discord workflows remain migration
 requirements even when the dashboard also offers them. Share the underlying TypeScript services,
-but retain the legacy entry points, inputs, permissions and persisted data. The decisions below
-are historical proposals, not approval to remove working legacy behavior. Confirm each workflow
+but retain the legacy entry points, inputs, permissions and persisted data unless an equivalent
+is agreed. The older keep/drop table is not approval to remove working legacy behavior. Confirm each workflow
 against legacy code and exercise the equivalent TypeScript entry point before calling it migrated.
+
+## Agreed migration decisions (partially implemented)
+
+1. **`/update` first.** Restore coordinated updates of Minecraft and installed add-ons. Preview
+   exact changes and incompatible add-ons before confirmation; block the update if preflight
+   fails. Keep a recoverable copy of the JAR, add-ons, configuration and world. On a disposable
+   server, verify a successful boot and a failed boot followed by a complete rollback.
+2. **Player moderation.** Keep quick actions such as kick and whitelist in Discord. Put detailed
+   ban management, OP/deop and action history in the dashboard. Both surfaces share TypeScript
+   services and authorization rules; verify that neither permits actions the other denies.
+3. **Events.** Keep the Discord event workflows, using Discord Scheduled Events as the source of
+   truth instead of a separate calendar. Verify what happens to existing events, reminders and
+   role mentions before retiring the legacy behavior.
+
+Current slice: read-only update previews in Discord and the dashboard; pinned fresh installs for Forge/NeoForge 1.21.1; structured moderation with audit history; native event commands. Live Discord verification, legacy reminder/mention migration, a current ban roster, mod installation and coordinated upgrade/rollback remain open.
+
+No decision was made on changing chat triggers. The active runtime and tests remain Python-free.
 
 ## Migration gaps (current priorities)
 
@@ -60,7 +77,7 @@ Legend — **Keep** (v4 already matches, keep as is), **Upgrade** (v4 has it, bu
 | Live counters | datapack scoreboards | same | **Keep** |
 | Inventory / NBT inspection | full NBT parse | read-only inventory, armor, offhand, ender chest, typed item tags | **Keep.** Editing live NBT needs a game-side integration and is out of v4 scope (see §3). |
 | `/players` | own command | merged into `/status` and `/players` | **Keep** (one list, one source) |
-| `/players_manage` GUI (ban/whitelist/op) | interactive panel | `/whitelist_add` + `/cmd` | **Drop the panel**, keep capability through `/cmd`. A moderation GUI is a dashboard feature if it ever returns; a Discord select menu cannot show the audit trail. |
+| `/players_manage` GUI (ban/whitelist/op) | interactive panel | `/whitelist_add` + `/cmd` | **Port the workflow.** Quick actions in Discord; detailed moderation and history in the dashboard. |
 | `/info` (CPU/RAM/disk embed) | yes | dashboard overview | **Drop as a command.** Host metrics belong to `docker stats`/Portainer and the dashboard, not to a 25-field Discord embed. |
 | `/set_spawn` | yes | `/cmd setworldspawn` | **Drop as a command.** It wrote coordinates the bot never used; the world owns spawn. |
 | Account linking, 6-char verify, grace windows, collision handling | yes | yes | **Keep** |
@@ -75,8 +92,8 @@ Legend — **Keep** (v4 already matches, keep as is), **Upgrade** (v4 has it, bu
 | `/sync`, `/reload_config` | yes | yes | **Keep** |
 | `/ip`, `/set_ip` | yes | yes | **Keep** |
 | Playit claim / restart commands | `/playit claim`, `/playit restart` | — | **Drop from Discord.** Claim is a one-time browser flow; restart is a container restart. The dashboard shows tunnel state and the address. |
-| Events with Discord reminders | `/event_create`, `/event_list`, `/event_delete` | — | **Drop.** Discord native scheduled events already notify members, appear in the server's event list, and survive the bot being down. Reimplementing that is negative value. |
-| Chat triggers (phrase → RCON) | `/trigger_add`, `/trigger_list`, `/trigger_remove` | — | **Drop, permanently.** A chat message that becomes an arbitrary console command is an unreviewable privilege path: any player who can type the phrase triggers it, and the phrase list is invisible to them. If automation is wanted, it belongs in a server-side plugin with its own permissions. |
+| Events with Discord reminders | `/event_create`, `/event_list`, `/event_delete` | — | **Port the commands** to Discord Scheduled Events; check legacy reminders and mentions separately. |
+| Chat triggers (phrase → RCON) | `/trigger_add`, `/trigger_list`, `/trigger_remove` | — | **Undecided.** Review allowed actions and permissions before enabling any imported trigger. |
 | Economy | `/balance`, `/pay` (disabled) | — | **Drop.** Disabled in Python already. Minecraft server economy is a plugin's job. |
 | `/update` | Upgrades server and mods | Reports releases | **Partial** (see lifecycle). |
 

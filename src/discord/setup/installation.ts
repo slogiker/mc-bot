@@ -3,6 +3,7 @@ import { IConfigService } from "../../config/types";
 import { InstallerService, ServerInstallOptions } from "../../integrations/installer.service";
 import { VersionService } from "../../integrations/version.service";
 import { SoftwareService, downloadToFile } from "../../integrations/software.service";
+import { assertJarOnlyAllowed } from "../../integrations/upgrade-preview";
 import * as path from "node:path";
 
 export function addInstallOptions(subcommand: SlashCommandSubcommandBuilder): SlashCommandSubcommandBuilder {
@@ -16,7 +17,9 @@ export function addInstallOptions(subcommand: SlashCommandSubcommandBuilder): Sl
       .addChoices(
         { name: "Paper", value: "paper" },
         { name: "Vanilla", value: "vanilla" },
-        { name: "Fabric", value: "fabric" }
+        { name: "Fabric", value: "fabric" },
+        { name: "Forge (fresh 1.21.1)", value: "forge" },
+        { name: "NeoForge (fresh 1.21.1)", value: "neoforge" }
       ))
     .addStringOption((option) => option
       .setName("difficulty").setDescription("World difficulty")
@@ -56,6 +59,16 @@ export async function setupInstallation(
   }
 
   try {
+    const configured = config.getBotConfig().installed_platform;
+    if (configured && configured !== platform) {
+      await interaction.editReply("Changing loaders in-place is disabled. Install to a separate empty server directory.");
+      return;
+    }
+    if (serverDirectory && platform !== "forge" && platform !== "neoforge") await assertJarOnlyAllowed(serverDirectory());
+    if (requestedVersion === "latest" && (platform === "forge" || platform === "neoforge")) {
+      await interaction.editReply("Use explicit version 1.21.1 for the pinned Forge or NeoForge installer.");
+      return;
+    }
     await interaction.editReply("Resolving Minecraft server download…");
     const version = requestedVersion === "latest"
       ? (await versions.getVersions(platform, 1))[0]
@@ -77,7 +90,9 @@ export async function setupInstallation(
       whiteList: options.getBoolean("whitelist") ?? undefined
     };
 
-    if (software && serverDirectory) {
+    if (platform === "forge" || platform === "neoforge") {
+      await installer.installServer(url, installOptions);
+    } else if (software && serverDirectory) {
       // Same staged path as the dashboard: nothing replaces server.jar unless the
       // download verified as a jar, and the previous jar is kept.
       const directory = serverDirectory();

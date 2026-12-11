@@ -7,6 +7,7 @@ import { ServerStateManager } from "./state";
 import { LogDispatcher } from "./log-dispatcher";
 import { IConfigService } from "../config/types";
 import { JreService } from "../integrations/jre.service";
+import { getPinnedLoader, loaderLaunchArgs } from "../integrations/forge-loader.service";
 import { logger } from "../core/logger";
 
 const execFileAsync = util.promisify(execFile);
@@ -77,14 +78,18 @@ export class TmuxServerManager implements IServerManager {
     }
 
     const serverDir = this.getServerDir();
-    const jarPath = path.join(serverDir, "server.jar");
+    const botConfig = this.configService.getBotConfig();
+    const isForge = botConfig.installed_platform === "forge" || botConfig.installed_platform === "neoforge";
+    const pin = isForge ? getPinnedLoader(botConfig.installed_platform!, botConfig.installed_version ?? "") : null;
+    if (isForge && !pin) return { success: false, message: "Unsupported or missing pinned loader version" };
+    const jarPath = path.join(serverDir, pin?.argfile ?? "server.jar");
 
     const jarExists = await fs
       .access(jarPath)
       .then(() => true)
       .catch(() => false);
     if (!jarExists) {
-      const msg = `Server jar not found at ${jarPath}`;
+      const msg = `Server launch file not found at ${jarPath}`;
       logger.error(msg);
       return { success: false, message: msg };
     }
@@ -97,7 +102,8 @@ export class TmuxServerManager implements IServerManager {
       .getJavaExecutable(this.configService.getBotConfig().installed_version);
     const launchRes = await this.runTmux([
       "new-session", "-d", "-s", this.sessionName, "-c", serverDir, "--",
-      javaPath, `-Xms${userCfg.java_ram_min}`, `-Xmx${userCfg.java_ram_max}`, "-jar", "server.jar", "nogui"
+      javaPath, `-Xms${userCfg.java_ram_min}`, `-Xmx${userCfg.java_ram_max}`,
+      ...(isForge ? loaderLaunchArgs(botConfig.installed_platform!, botConfig.installed_version!) : ["-jar", "server.jar", "nogui"])
     ]);
 
     if (!launchRes.success) {
