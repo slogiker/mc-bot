@@ -1,5 +1,6 @@
-import fs from "fs/promises";
 import path from "path";
+import { minecraftJavaMetadata } from "./java-metadata";
+import { acquireJava, javaMajor } from "./managed-java";
 import { logger } from "../core/logger";
 
 export class JreService {
@@ -35,32 +36,23 @@ export class JreService {
   }
 
   async getJavaExecutable(minecraftVersion?: string | null): Promise<string> {
-    if (process.env.JAVA_PATH && process.env.JAVA_PATH !== "java") {
-      return process.env.JAVA_PATH;
+    const metadataMajor = minecraftVersion ? await minecraftJavaMetadata.major(minecraftVersion).catch((error: unknown) => {
+      logger.warn("Could not read Minecraft Java metadata; using the local version rules:", error);
+      return null;
+    }) : null;
+    const neededJava = metadataMajor ?? this.getRequiredJavaVersion(minecraftVersion);
+    const override = process.env.JAVA_PATH;
+    if (override && override !== "java") {
+      const executable = path.resolve(override);
+      if (await javaMajor(executable) !== neededJava) throw new Error(`JAVA_PATH must point to Java ${neededJava} for this Minecraft release.`);
+      return executable;
     }
-
-    const neededJava = this.getRequiredJavaVersion(minecraftVersion);
-    const customJrePath = path.join(
-      this.projectRoot,
-      "data",
-      "jre",
-      `java-${neededJava}`,
-      "bin",
-      "java"
-    );
-
-    const exists = await fs
-      .access(customJrePath)
-      .then(() => true)
-      .catch(() => false);
-
-    if (exists) {
-      logger.info(`JreService: Found dedicated JRE for Java ${neededJava} at ${customJrePath}`);
-      return customJrePath;
-    }
-
-    // Default to system PATH java
-    return "java";
+    const destination = path.resolve(this.projectRoot, "data", "jre", `java-${neededJava}`);
+    const cached = path.join(destination, "bin", "java");
+    if (await javaMajor(cached) === neededJava) return cached;
+    if (await javaMajor("java") === neededJava) return "java";
+    try { return await acquireJava(destination, neededJava); }
+    catch (error) { throw new Error(`Java ${neededJava} is required; automatic provisioning failed. Set JAVA_PATH to a compatible executable. ${error instanceof Error ? error.message : ""}`, { cause: error }); }
   }
 }
 

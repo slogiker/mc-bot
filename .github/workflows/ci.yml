@@ -45,6 +45,12 @@ jobs:
             java: '25'
           - platform: forge
             java: '21'
+          - platform: forge
+            java: '21'
+            minecraft: '1.20.1'
+          - platform: neoforge
+            java: '21'
+            minecraft: '1.21.4'
           - platform: neoforge
             java: '21'
     steps:
@@ -63,6 +69,7 @@ jobs:
       - name: Run disposable Minecraft server smoke
         env:
           MINECRAFT_PLATFORM: ${{ matrix.platform }}
+          SMOKE_MINECRAFT_VERSION: ${{ matrix.minecraft }}
         run: npm run "test:$MINECRAFT_PLATFORM"
 
   release:

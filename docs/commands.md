@@ -33,7 +33,11 @@ Set `DISCORD_FULL_COMMANDS=true` and recreate the bot container to register the 
 
 `/setup channels` creates or reuses the configured categories, channels, and roles. `/setup install` accepts a Minecraft version, platform, difficulty, seed, player limit, view distance, whitelist setting, and Java heap. Stop Minecraft before replacing its server software.
 
-Forge 52.1.0 and NeoForge 21.1.172 are pinned fresh-install options for Minecraft 1.21.1 on Linux and Java 21. Use an empty server directory and specify 1.21.1 explicitly. Existing worlds and cross-loader conversion are not supported by this installer. The dashboard can search compatible add-ons but does not automatically install them. JAR-only replacements are blocked when mods or plugins are present; coordinated updates and full rollback are not implemented yet.
+Forge and NeoForge require an empty server directory. Specify a Minecraft release or use `latest` to select the newest release in that loader’s catalog. Forge uses recommended builds where available, and NeoForge auto-selects stable builds. Pre-1.17 Forge and prerelease NeoForge builds are not supported. The exact installed build is recorded locally and reused at startup; older pinned 1.21.1 installations remain launchable.
+
+Java selection uses Mojang’s version metadata when available. It checks `JAVA_PATH` if explicitly configured, then otherwise checks the managed cache and system Java. If needed, mc-bot downloads and verifies a Temurin runtime on Linux x64 and arm64 when one is published for the required major version. If there is no compatible download, supply an appropriate Java executable with `JAVA_PATH`.
+
+Existing worlds and cross-loader conversion are not supported by this installer. The dashboard can search compatible add-ons but does not automatically install them. JAR-only replacements are blocked when mods or plugins are present; coordinated updates and full rollback are not implemented yet.
 
 The dashboard operator key is full Minecraft console/owner-level access. Moderation history records a Discord user ID or the dashboard operator credential, not an individual dashboard user. It covers the structured actions, not commands entered through the raw console. History shows recent actions, not a complete list of currently banned players.
 

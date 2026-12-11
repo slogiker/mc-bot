@@ -22,7 +22,7 @@ against legacy code and exercise the equivalent TypeScript entry point before ca
    truth instead of a separate calendar. Verify what happens to existing events, reminders and
    role mentions before retiring the legacy behavior.
 
-Current slice: read-only update previews in Discord and the dashboard; pinned fresh installs for Forge/NeoForge 1.21.1; structured moderation with audit history; native event commands. Live Discord verification, legacy reminder/mention migration, a current ban roster, mod installation and coordinated upgrade/rollback remain open.
+Current slice: read-only update previews in Discord and the dashboard; metadata-driven fresh installs for modern Forge and stable NeoForge; managed Java selection; structured moderation with audit history; native event commands. Live Discord verification, legacy reminder/mention migration, a current ban roster, mod installation and coordinated upgrade/rollback remain open.
 
 No decision was made on changing chat triggers. The active runtime and tests remain Python-free.
 

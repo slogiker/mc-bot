@@ -73,13 +73,13 @@ export function createModsCommands(
       try {
         const requested = interaction.options.getString("version")?.trim();
         const pinned = platform === "forge" || platform === "neoforge";
-        const target = requested || (pinned ? installed : (await versionService?.getVersions(platform, 1))?.[0]);
+        const target = requested || (await versionService?.getVersions(platform, 1))?.[0];
         if (!serverDirectory || !target || !upgradeVersionPattern.test(target)) {
           await interaction.editReply("Provide a valid target version, e.g. 1.21.1. No files were changed."); return;
         }
         const preview = await previewUpgrade(serverDirectory(), platform, target);
         const lines = [`**${platform} ${installed} → ${target}**`,
-          ...(pinned ? ["Forge and NeoForge upgrades are not supported; only pinned fresh installs."] : []),
+          ...(pinned ? ["Forge and NeoForge upgrades are not supported; only fresh installs."] : []),
           preview.blocked ? "Some add-ons need manual review." : "No blocker found by the add-on scan; startup has not been tested."];
         for (const addon of preview.addons.slice(0, 10)) {
           const value = addon.status === "candidate" ? addon.candidateFile + " · " + addon.candidateVersion : addon.reason;

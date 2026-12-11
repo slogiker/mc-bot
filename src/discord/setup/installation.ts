@@ -18,8 +18,8 @@ export function addInstallOptions(subcommand: SlashCommandSubcommandBuilder): Sl
         { name: "Paper", value: "paper" },
         { name: "Vanilla", value: "vanilla" },
         { name: "Fabric", value: "fabric" },
-        { name: "Forge (fresh 1.21.1)", value: "forge" },
-        { name: "NeoForge (fresh 1.21.1)", value: "neoforge" }
+        { name: "Forge (fresh install)", value: "forge" },
+        { name: "NeoForge (fresh install)", value: "neoforge" }
       ))
     .addStringOption((option) => option
       .setName("difficulty").setDescription("World difficulty")
@@ -65,10 +65,6 @@ export async function setupInstallation(
       return;
     }
     if (serverDirectory && platform !== "forge" && platform !== "neoforge") await assertJarOnlyAllowed(serverDirectory());
-    if (requestedVersion === "latest" && (platform === "forge" || platform === "neoforge")) {
-      await interaction.editReply("Use explicit version 1.21.1 for the pinned Forge or NeoForge installer.");
-      return;
-    }
     await interaction.editReply("Resolving Minecraft server download…");
     const version = requestedVersion === "latest"
       ? (await versions.getVersions(platform, 1))[0]

@@ -10,11 +10,13 @@ import { ConfigService } from "../../src/config";
 import { DatapackService } from "../../src/minecraft/datapack.service";
 import { ChunkMapService } from "../../src/minecraft/chunk-map.service";
 import { VersionService } from "../../src/integrations/version.service";
-import { installPinnedLoader, loaderLaunchArgs } from "../../src/integrations/forge-loader.service";
+import { loaderCatalog } from "../../src/integrations/loader-catalog";
+import { JreService } from "../../src/integrations/jre.service";
+import { installLoader, resolveInstalledLoader } from "../../src/integrations/forge-loader.service";
 import { RconService } from "../../src/minecraft/rcon.service";
 
 const platform = (["fabric", "forge", "neoforge"] as const).find((name) => process.argv.includes("--" + name)) ?? "vanilla";
-const minecraftVersion = platform === "fabric" ? "26.4" : "1.21.1";
+const minecraftVersion = process.env.SMOKE_MINECRAFT_VERSION || (platform === "fabric" ? "26.4" : "1.21.1");
 const controller = new AbortController();
 const deadline = controller.signal;
 let passed = false;
@@ -74,8 +76,15 @@ async function smoke(): Promise<void> {
   const server = path.join(temp, "mc-server");
   try {
     const usesArgfile = platform === "forge" || platform === "neoforge";
+    const java = await new JreService(temp).getJavaExecutable(minecraftVersion);
+    let loaderArgs: string[] | undefined;
     if (usesArgfile) {
-      await installPinnedLoader(platform, minecraftVersion, server, "java");
+      const release = await loaderCatalog.resolve(platform, minecraftVersion);
+      assert(release, "No matching loader artifact");
+      await installLoader(release, server, java);
+      const installed = await resolveInstalledLoader(server, platform, minecraftVersion);
+      assert.equal(installed?.loaderVersion, release.loaderVersion);
+      loaderArgs = ["@" + release.argfile, "nogui"];
     } else {
       await fs.mkdir(server);
       await fs.writeFile(path.join(server, "server.jar"), await (platform === "fabric" ? downloadFabric() : downloadVanilla()));
@@ -93,7 +102,7 @@ async function smoke(): Promise<void> {
     await config.updateBotConfig((bot) => { bot.installed_version = minecraftVersion; bot.installed_platform = platform; });
     assert(await new DatapackService(config, temp).ensureDatapackInstalled());
 
-    const child = spawn("java", ["-XX:ActiveProcessorCount=2", "-Xms512M", "-Xmx1500M", ...(usesArgfile ? loaderLaunchArgs(platform, minecraftVersion) : ["-jar", "server.jar", "nogui"])], {
+    const child = spawn(java, ["-XX:ActiveProcessorCount=2", "-Xms512M", "-Xmx1500M", ...(loaderArgs ?? ["-jar", "server.jar", "nogui"])], {
       cwd: server, stdio: ["pipe", "pipe", "pipe"]
     });
     let log = "";

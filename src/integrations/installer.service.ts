@@ -3,7 +3,8 @@ import path from "path";
 import crypto from "crypto";
 import { IConfigService } from "../config/types";
 import { logger } from "../core/logger";
-import { installPinnedLoader } from "./forge-loader.service";
+import { loaderCatalog } from "./loader-catalog";
+import { installLoader } from "./forge-loader.service";
 import { JreService } from "./jre.service";
 
 export interface ServerInstallOptions {
@@ -100,8 +101,10 @@ export class InstallerService {
   ): Promise<void> {
     const serverDir = this.getServerDir();
     if (options.platform === "forge" || options.platform === "neoforge") {
+      const release = await loaderCatalog.resolve(options.platform, options.version);
+      if (!release || release.url !== downloadUrl) throw new Error("No matching loader artifact is available");
       const java = await new JreService(this.projectRoot).getJavaExecutable(options.version);
-      await installPinnedLoader(options.platform, options.version, serverDir, java, async (staging) => {
+      await installLoader(release, serverDir, java, async (staging) => {
         await this.acceptEula(staging);
         await this.configureServerProperties(options, staging);
       });

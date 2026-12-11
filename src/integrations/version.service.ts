@@ -1,5 +1,5 @@
 import { logger } from "../core/logger";
-import { getPinnedLoader } from "./forge-loader.service";
+import { loaderCatalog } from "./loader-catalog";
 
 const fabricMeta = "https://meta.fabricmc.net/v2/versions";
 
@@ -41,7 +41,7 @@ export class VersionService {
     platform: "paper" | "vanilla" | "fabric" | "forge" | "neoforge",
     forceFresh = false
   ): Promise<string[]> {
-    if (platform === "forge" || platform === "neoforge") return ["1.21.1"];
+    if (platform === "forge" || platform === "neoforge") return loaderCatalog.versions(platform);
     const cached = this.cache[platform];
     const now = Date.now();
 
@@ -134,7 +134,7 @@ export class VersionService {
   }
 
   async getDownloadUrl(platform: string, version: string): Promise<string | null> {
-    if (platform === "forge" || platform === "neoforge") return getPinnedLoader(platform, version)?.url ?? null;
+    if (platform === "forge" || platform === "neoforge") return (await loaderCatalog.resolve(platform, version))?.url ?? null;
     const versionPath = encodeURIComponent(version);
     if (platform === "paper") {
       const response = await fetch(`${this.paperApiUrl}/versions/${versionPath}/builds`, {
