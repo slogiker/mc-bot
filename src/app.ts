@@ -259,6 +259,7 @@ export class Application implements AppLifecycle {
         installerService: this.installerService,
         versionService: this.versionService,
         softwareService: this.softwareService,
+        logDispatcher: this.logDispatcher,
         playerStatsService: this.playerStatsService
       });
 

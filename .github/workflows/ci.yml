@@ -26,8 +26,8 @@ jobs:
           cache: npm
       - name: Install system test dependencies
         run: sudo apt-get update && sudo apt-get install -y zstd
-      - name: Check that the release tree has no Python source
-        run: test -z "$(git ls-files -- '*.py')"
+      - name: Reject Python source and bytecode in the release tree
+        run: test -z "$(git ls-files -- ':(icase)*.py' ':(icase)*.pyw' ':(icase)*.pyi' ':(icase)*.pyc' ':(icase)*.pyo' ':(icase)*.pyz' ':(glob)**/__pycache__/**')"
       - run: npm ci
       - run: npm run build
       - run: npm test

@@ -23,6 +23,7 @@ Set `DISCORD_FULL_COMMANDS=true` and recreate the bot container to register the 
 | Initial setup | `/setup channels`, `/setup install` |
 | Status and details | `/ip`, `/version`, `/seed`, `/stats`, `/mods` |
 | Server controls | `/control`, `/kill`, `/cmd` |
+| Minecraft logs | `/logs [filter]` (private; administrator access; default, chat, errors, joins, or raw) |
 | Backup management | `/backup`, `/backup_list`, `/backup_download` |
 | Admin and settings | `/settings view`, `/settings ram`, `/settings backup_time`, `/settings restart_time`, `/whitelist_add`, `/set_ip`, `/sync`, `/reload_config` |
 | Account linking | `/link`, `/verify`, `/unlink`, `/linked`, `/unlink_admin` |

@@ -19,6 +19,8 @@ import { CommandModule } from "./commands/types";
 import { createControlCommands } from "./commands/control.commands";
 import { createInfoCommands } from "./commands/info.commands";
 import { createBackupCommands } from "./commands/backup.commands";
+import { createLogsCommand } from "./commands/logs.commands";
+import type { LogDispatcher } from "../minecraft/log-dispatcher";
 import { createAdminCommands } from "./commands/admin.commands";
 import { createLinkCommands } from "./commands/link.commands";
 import { createModsCommands } from "./commands/mods.commands";
@@ -50,6 +52,7 @@ export interface DiscordBotServices {
   versionService?: VersionService;
   softwareService?: SoftwareService;
   playerStatsService?: PlayerStatsService;
+  logDispatcher?: LogDispatcher;
 }
 
 export class DiscordBot implements ICollisionNotifier {
@@ -102,6 +105,7 @@ export class DiscordBot implements ICollisionNotifier {
         this.services.linkService
       ),
       ...createBackupCommands(this.services.backupService),
+      ...(this.services.logDispatcher ? [createLogsCommand(this.services.logDispatcher)] : []),
       ...createAdminCommands(
         this.services.minecraftService,
         this.services.rconService,

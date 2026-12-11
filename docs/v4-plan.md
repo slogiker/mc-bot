@@ -1,11 +1,26 @@
 # v4 feature decisions and roadmap
 
-Status: draft, 2026-12-10. Scope: what the Python 3 bot (`main`, v3.2.0 + `nas-backup`) did, what the
-Node/TypeScript v4 bot does now, and what happens to each capability.
+Status: migration in progress. Baseline: legacy `main` (`6f935e1`) and its `nas-backup` variant
+(`8e26d73`); Python is a read-only reference in Git history, not part of the v4 runtime or test tree.
 
-The rule applied to every row: **one authoritative surface per capability.** The dashboard owns
-anything that changes server state or exposes operator secrets; Discord owns anything a player does
-from inside the game; nothing is implemented twice.
+**Release goal: behavior parity before new features.** Existing Discord workflows remain migration
+requirements even when the dashboard also offers them. Share the underlying TypeScript services,
+but retain the legacy entry points, inputs, permissions and persisted data. The decisions below
+are historical proposals, not approval to remove working legacy behavior. Confirm each workflow
+against legacy code and exercise the equivalent TypeScript entry point before calling it migrated.
+
+## Migration gaps (current priorities)
+
+| Legacy workflow | Current v4 status | Acceptance test |
+| --- | --- | --- |
+| `/logs` (`cogs/console.py`) | Five filters are back with `/logs [filter]` in the full Discord command set. Replies are private and admin-restricted; Python's per-command permissions and interactive filter/refresh buttons are not ported. | Check each filter with mixed logs and verify role and channel restrictions in a disposable guild. |
+| `/mod_search` install and `/update` server plus mods (`cogs/mods.py`) | Discovery and a server JAR-only install are not parity. Python offered multi-mod selection and install; `/update` also updated mods. Do not copy the in-place mutation path. | Resolve compatible versions/dependencies on a disposable install; confirm successful boot and restore after a failed upgrade. |
+| `/players_manage`, `/set_spawn`, `/uptime`, technical `/info` | Legacy operator workflows still need ports or approved equivalents; a raw console and the current shorter `/info` are not exact replacements. | Compare role-gated actions, output and persistence with the old bot. |
+| `/event_*`, `/trigger_*`, Playit management, legacy config and backup UX | Audit actual command registration, scheduling and persisted data. Events and Playit management need functional equivalents; do not activate imported chat-to-console rules implicitly. | Migrate disposable legacy data, verify reminders, verify explicit permissions for actions, and demonstrate tunnel status and backups without exposing credentials. |
+
+After these gaps, audit additional background cogs (player tracking, crash analysis, disk
+maintenance) and verify scheduled tasks, recovery and migration against an existing disposable
+world. Disabled `_economy.py` is not part of the enabled Python baseline.
 
 ## 1. Decisions
 
@@ -21,7 +36,7 @@ Legend — **Keep** (v4 already matches, keep as is), **Upgrade** (v4 has it, bu
 | Crash auto-restart | watcher loop, max 3 | `MinecraftService` recovery loop | **Keep** |
 | `/bot_restart` | hot-restart of the Python process | — | **Drop.** Restarting the bot is a container concern (`docker compose restart`). Doing it from inside the process it kills is how you get a half-dead bot. |
 | Scheduled daily restart | yes | yes | **Keep** |
-| Software version upgrade | `/update` only *reported* the configured version | `/update` also only reports | **Upgrade.** Real check against the platform API, then a staged install: download to a temp file, verify it is a real JAR, keep the old jar, swap by rename, restore on any failure. `SoftwareService`, M2 below. |
+| Software version upgrade | `/update` upgraded the server JAR and mods | `/update` reports releases; dashboard installs the server JAR only | **Partial.** Keep the staged JAR path and port coordinated add-on updates before calling this parity. |
 
 ### Backups
 
@@ -56,14 +71,14 @@ Legend — **Keep** (v4 already matches, keep as is), **Upgrade** (v4 has it, bu
 | Capability | Python | v4 now | Decision |
 | --- | --- | --- | --- |
 | `/cmd` raw console | owner only | `admin.commands.ts` + dashboard console | **Keep**, and the dashboard is now the comfortable path: history, output pane, confirmation for state-changing commands, no automatic resend. |
-| `/logs` tail | `/logs [lines]` | — | **Upgrade later.** Bounded tail (last N lines, size-capped, one message) with a "download full log" button in the dashboard. A 2000-character Discord message is the wrong reader for a 40 MB log; the dashboard is the right one. Do not build a log *stream* into Discord. |
+| `/logs` tail | Private, with five filters and refresh buttons | Private, bounded `/logs [filter]` | **Partial.** Filters ported; compare permissions and interaction controls before marking parity. |
 | `/sync`, `/reload_config` | yes | yes | **Keep** |
 | `/ip`, `/set_ip` | yes | yes | **Keep** |
 | Playit claim / restart commands | `/playit claim`, `/playit restart` | — | **Drop from Discord.** Claim is a one-time browser flow; restart is a container restart. The dashboard shows tunnel state and the address. |
 | Events with Discord reminders | `/event_create`, `/event_list`, `/event_delete` | — | **Drop.** Discord native scheduled events already notify members, appear in the server's event list, and survive the bot being down. Reimplementing that is negative value. |
 | Chat triggers (phrase → RCON) | `/trigger_add`, `/trigger_list`, `/trigger_remove` | — | **Drop, permanently.** A chat message that becomes an arbitrary console command is an unreviewable privilege path: any player who can type the phrase triggers it, and the phrase list is invisible to them. If automation is wanted, it belongs in a server-side plugin with its own permissions. |
 | Economy | `/balance`, `/pay` (disabled) | — | **Drop.** Disabled in Python already. Minecraft server economy is a plugin's job. |
-| `/update` version check | reports configured version | same | **Upgrade** (see lifecycle). |
+| `/update` | Upgrades server and mods | Reports releases | **Partial** (see lifecycle). |
 
 ### New in v4, not in Python
 
