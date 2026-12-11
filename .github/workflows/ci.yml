@@ -45,6 +45,9 @@ jobs:
           - platform: vanilla
             java: '21'
             minecraft: '1.21.1'
+          - platform: vanilla
+            java: '21'
+            minecraft: '1.20.5'
           - platform: fabric
             java: '25'
             minecraft: '26.4'

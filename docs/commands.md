@@ -35,6 +35,8 @@ Set `DISCORD_FULL_COMMANDS=true` and recreate the bot container to register the 
 
 Forge and NeoForge require an empty server directory. Specify a Minecraft release — up to the current 26.4 generation — or use `latest` to select the newest release in that loader’s catalog. Forge uses recommended builds where available, and NeoForge auto-selects stable builds; a release whose NeoForge builds are all prereleases cannot be installed until a stable build exists. Pre-1.17 Forge and prerelease NeoForge builds are not supported. The exact installed build is recorded locally and reused at startup; older pinned 1.21.1 installations remain launchable.
 
+The release list comes from each project’s own catalog: every Forge release from 1.17 up to the current 26.x line, and every NeoForge release with a stable build (26.4 currently publishes prereleases only). Minecraft 1.21.9 and newer use the split `min_format`/`max_format` datapack metadata, while 1.21.8 and older need the single integer `pack_format`; the bot writes the correct shape for the installed release.
+
 Java selection uses Mojang’s version metadata when available. It checks `JAVA_PATH` if explicitly configured, then otherwise checks the managed cache and system Java. If needed, mc-bot downloads and verifies a Temurin runtime on Linux x64 and arm64 when one is published for the required major version. If there is no compatible download, supply an appropriate Java executable with `JAVA_PATH`.
 
 Existing worlds and cross-loader conversion are not supported by this installer. The dashboard can search compatible add-ons but does not automatically install them. JAR-only replacements are blocked when mods or plugins are present; coordinated updates and full rollback are not implemented yet.

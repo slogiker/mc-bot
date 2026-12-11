@@ -141,15 +141,19 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
   });
 
   describe("DatapackService", () => {
-    it("uses the single integer format and the legacy functions folder before 1.20.5", async () => {
-      mockConfigService.getBotConfig.mockReturnValue({ server_directory: testDir, installed_version: "1.20.4" });
-      expect(await datapackService.ensureDatapackInstalled()).toBe(true);
-      const datapackDir = path.join(testDir, "world", "datapacks", "mc-bot");
-      expect(JSON.parse(await fs.readFile(path.join(datapackDir, "pack.mcmeta"), "utf8")).pack).toEqual({ pack_format: 26, description: expect.any(String) });
-      expect(await fs.readFile(path.join(datapackDir, "data", "minecraft", "tags", "functions", "load.json"), "utf8")).toContain("mcbot:load");
-    });
+    it.each([["1.20.4", 26, "functions"], ["1.20.6", 41, "functions"], ["1.21.1", 48, "function"], ["1.21.8", 81, "function"]])(
+      "uses pack_format %2$s and the %3$s folder layout for Minecraft %1$s",
+      async (version, data, folder) => {
+        mockConfigService.getBotConfig.mockReturnValue({ server_directory: testDir, installed_version: version });
+        expect(await datapackService.ensureDatapackInstalled()).toBe(true);
+        const datapackDir = path.join(testDir, "world", "datapacks", "mc-bot");
+        expect(JSON.parse(await fs.readFile(path.join(datapackDir, "pack.mcmeta"), "utf8")).pack).toEqual({ pack_format: data, description: expect.any(String) });
+        expect(await fs.readFile(path.join(datapackDir, "data", "minecraft", "tags", folder, "load.json"), "utf8")).toContain("mcbot:load");
+        expect(await fs.readFile(path.join(datapackDir, "data", "mcbot", folder, "load.mcfunction"), "utf8")).toContain("scoreboard objectives add mcbot_deaths");
+      }
+    );
 
-    it.each([["26.1", 101, 1], ["26.1.1", 101, 1], ["26.1.2", 101, 1], ["26.2", 107, 1], ["26.3", 121, 0], ["26.4", 129, 0], ["1.21.9", 88, 0], ["1.21.11", 94, 1], ["1.20.5", 41, 0]])(
+    it.each([["26.1", 101, 1], ["26.1.1", 101, 1], ["26.1.2", 101, 1], ["26.2", 107, 1], ["26.3", 121, 0], ["26.4", 129, 0], ["1.21.11", 94, 1]])(
       "writes the correct datapack format for Minecraft %s", async (version, major, minor) => {
         mockConfigService.getBotConfig.mockReturnValue({ server_directory: testDir, installed_version: version });
         expect(await datapackService.ensureDatapackInstalled()).toBe(true);
