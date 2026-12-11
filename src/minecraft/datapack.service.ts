@@ -3,12 +3,20 @@ import * as path from "node:path";
 import { logger } from "../core/logger";
 import { IConfigService } from "../config";
 
-const supportedPackFormats: Readonly<Record<string, number>> = {
-  "1.20": 15, "1.20.1": 15, "1.20.2": 18, "1.20.3": 26, "1.20.4": 26,
-  "1.20.5": 41, "1.20.6": 41,
-  "1.21": 48, "1.21.1": 48, "1.21.2": 57, "1.21.3": 57, "1.21.4": 61,
-  "1.21.5": 71, "1.21.6": 80, "1.21.7": 81, "1.21.8": 81,
-  "26.4": 129
+// [data pack major, minor] for each release using the split-format scheme.
+// Verified against the official server bundle's version.json; releases before
+// 1.20.5 use the single-integer pack_format instead.
+const supportedPackFormats: Readonly<Record<string, readonly [number, number]>> = {
+  "1.20.5": [41, 0], "1.20.6": [41, 0],
+  "1.21": [48, 0], "1.21.1": [48, 0], "1.21.2": [57, 0], "1.21.3": [57, 0], "1.21.4": [61, 0],
+  "1.21.5": [71, 0], "1.21.6": [80, 0], "1.21.7": [81, 0], "1.21.8": [81, 0], "1.21.9": [88, 0], "1.21.10": [88, 0], "1.21.11": [94, 1],
+  "26.1": [101, 1], "26.1.1": [101, 1], "26.1.2": [101, 1], "26.2": [107, 1], "26.3": [121, 0], "26.4": [129, 0]
+};
+
+const legacyFormats: Readonly<Record<string, number>> = {
+  "1.16.5": 6, "1.17": 7, "1.17.1": 7, "1.18": 8, "1.18.1": 8, "1.18.2": 9,
+  "1.19": 10, "1.19.1": 10, "1.19.2": 10, "1.19.3": 12, "1.19.4": 12,
+  "1.20": 15, "1.20.1": 15, "1.20.2": 18, "1.20.3": 26, "1.20.4": 26
 };
 
 export class DatapackService {
@@ -36,7 +44,8 @@ export class DatapackService {
       const serverDir = this.getServerDir();
       const version = this.configService.getBotConfig().installed_version;
       const packFormat = version ? supportedPackFormats[version] : undefined;
-      if (!packFormat) {
+      const legacy = version ? legacyFormats[version] : undefined;
+      if (!version || (!packFormat && legacy === undefined)) {
         logger.info("Datapack installation skipped for this unrecognized Minecraft version. Saved player statistics are still available.");
         return false;
       }
@@ -45,7 +54,7 @@ export class DatapackService {
         throw new Error("The configured world directory must be inside the Minecraft server directory.");
       }
       const datapackDir = path.join(world, "datapacks", "mc-bot");
-      const functionsFolder = packFormat >= 48 ? "function" : "functions";
+      const functionsFolder = legacy === undefined ? "function" : "functions";
 
       const tagsDir = path.join(datapackDir, "data", "minecraft", "tags", functionsFolder);
       const functionsDir = path.join(datapackDir, "data", "mcbot", functionsFolder);
@@ -57,8 +66,7 @@ export class DatapackService {
       const mcmetaContent = JSON.stringify(
         {
           pack: {
-            ...(packFormat >= 82 ? { min_format: [packFormat, 0], max_format: [packFormat, 0] }
-              : { pack_format: packFormat }),
+            ...(legacy !== undefined ? { pack_format: legacy } : { min_format: packFormat, max_format: packFormat }),
             description: "MC-Bot live statistics and telemetry helper"
           }
         },

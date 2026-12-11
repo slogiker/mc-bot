@@ -141,6 +141,22 @@ describe("System Upgrades: Player Stats, Datapack, and Admin REST API", () => {
   });
 
   describe("DatapackService", () => {
+    it("uses the single integer format and the legacy functions folder before 1.20.5", async () => {
+      mockConfigService.getBotConfig.mockReturnValue({ server_directory: testDir, installed_version: "1.20.4" });
+      expect(await datapackService.ensureDatapackInstalled()).toBe(true);
+      const datapackDir = path.join(testDir, "world", "datapacks", "mc-bot");
+      expect(JSON.parse(await fs.readFile(path.join(datapackDir, "pack.mcmeta"), "utf8")).pack).toEqual({ pack_format: 26, description: expect.any(String) });
+      expect(await fs.readFile(path.join(datapackDir, "data", "minecraft", "tags", "functions", "load.json"), "utf8")).toContain("mcbot:load");
+    });
+
+    it.each([["26.1", 101, 1], ["26.1.1", 101, 1], ["26.1.2", 101, 1], ["26.2", 107, 1], ["26.3", 121, 0], ["26.4", 129, 0], ["1.21.9", 88, 0], ["1.21.11", 94, 1], ["1.20.5", 41, 0]])(
+      "writes the correct datapack format for Minecraft %s", async (version, major, minor) => {
+        mockConfigService.getBotConfig.mockReturnValue({ server_directory: testDir, installed_version: version });
+        expect(await datapackService.ensureDatapackInstalled()).toBe(true);
+        const metadata = JSON.parse(await fs.readFile(path.join(testDir, "world", "datapacks", "mc-bot", "pack.mcmeta"), "utf8"));
+        expect(metadata.pack).toMatchObject({ min_format: [major, minor], max_format: [major, minor] });
+      }
+    );
     it("provisions the mc-bot telemetry datapack structure into the world folder", async () => {
       const worldDir = path.join(testDir, "world");
       await fs.mkdir(worldDir, { recursive: true });

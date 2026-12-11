@@ -33,7 +33,7 @@ Set `DISCORD_FULL_COMMANDS=true` and recreate the bot container to register the 
 
 `/setup channels` creates or reuses the configured categories, channels, and roles. `/setup install` accepts a Minecraft version, platform, difficulty, seed, player limit, view distance, whitelist setting, and Java heap. Stop Minecraft before replacing its server software.
 
-Forge and NeoForge require an empty server directory. Specify a Minecraft release or use `latest` to select the newest release in that loader’s catalog. Forge uses recommended builds where available, and NeoForge auto-selects stable builds. Pre-1.17 Forge and prerelease NeoForge builds are not supported. The exact installed build is recorded locally and reused at startup; older pinned 1.21.1 installations remain launchable.
+Forge and NeoForge require an empty server directory. Specify a Minecraft release — up to the current 26.4 generation — or use `latest` to select the newest release in that loader’s catalog. Forge uses recommended builds where available, and NeoForge auto-selects stable builds; a release whose NeoForge builds are all prereleases cannot be installed until a stable build exists. Pre-1.17 Forge and prerelease NeoForge builds are not supported. The exact installed build is recorded locally and reused at startup; older pinned 1.21.1 installations remain launchable.
 
 Java selection uses Mojang’s version metadata when available. It checks `JAVA_PATH` if explicitly configured, then otherwise checks the managed cache and system Java. If needed, mc-bot downloads and verifies a Temurin runtime on Linux x64 and arm64 when one is published for the required major version. If there is no compatible download, supply an appropriate Java executable with `JAVA_PATH`.
 

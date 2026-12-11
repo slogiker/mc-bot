@@ -75,7 +75,7 @@ export function createModsCommands(
         const pinned = platform === "forge" || platform === "neoforge";
         const target = requested || (await versionService?.getVersions(platform, 1))?.[0];
         if (!serverDirectory || !target || !upgradeVersionPattern.test(target)) {
-          await interaction.editReply("Provide a valid target version, e.g. 1.21.1. No files were changed."); return;
+          await interaction.editReply("Provide a valid target version such as 26.4 or 1.21.1. No files were changed."); return;
         }
         const preview = await previewUpgrade(serverDirectory(), platform, target);
         const lines = [`**${platform} ${installed} → ${target}**`,

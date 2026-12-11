@@ -11,7 +11,7 @@ export function addInstallOptions(subcommand: SlashCommandSubcommandBuilder): Sl
     .setName("install")
     .setDescription("Install Minecraft server software and configure the world")
     .addStringOption((option) => option
-      .setName("version").setDescription("Minecraft version, for example 1.21.1 or latest").setRequired(true))
+      .setName("version").setDescription("Minecraft version, for example 26.4 or latest").setRequired(true))
     .addStringOption((option) => option
       .setName("type").setDescription("Server software, Paper by default")
       .addChoices(
@@ -54,7 +54,7 @@ export async function setupInstallation(
   const requestedVersion = options.getString("version", true).trim();
   const seed = options.getString("seed") ?? undefined;
   if (!/^(latest|[0-9][a-zA-Z0-9.-]*)$/.test(requestedVersion) || (seed && /[\r\n\\]/.test(seed))) {
-    await interaction.editReply("Enter a Minecraft version such as 1.21.1 or latest and a single-line seed without backslashes.");
+    await interaction.editReply("Enter a Minecraft version such as 26.4 or latest and a single-line seed without backslashes.");
     return;
   }
 

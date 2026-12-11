@@ -40,19 +40,26 @@ jobs:
       matrix:
         include:
           - platform: vanilla
+            java: '25'
+            minecraft: '26.4'
+          - platform: vanilla
             java: '21'
+            minecraft: '1.21.1'
           - platform: fabric
             java: '25'
+            minecraft: '26.4'
           - platform: forge
-            java: '21'
+            java: '25'
+            minecraft: '26.4'
           - platform: forge
             java: '21'
             minecraft: '1.20.1'
           - platform: neoforge
-            java: '21'
-            minecraft: '1.21.4'
+            java: '25'
+            minecraft: '26.3'
           - platform: neoforge
             java: '21'
+            minecraft: '1.21.1'
     steps:
       - uses: actions/checkout@v6
         with:

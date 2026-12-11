@@ -46,7 +46,9 @@ npm run build
 npm test
 ```
 
-With a compatible Java runtime, `npm run test:vanilla` downloads an official Minecraft server JAR and checks the datapack, RCON, and region reader in a disposable loopback world. Run `npm run test:fabric` with Java 25 to exercise the pinned Minecraft 26.4 Fabric fixture. Use Java 21 with `npm run test:forge` or `npm run test:neoforge` to exercise the Minecraft 1.21.1 fresh-install paths. Set `SMOKE_MINECRAFT_VERSION=1.20.1` with `npm run test:forge` to exercise dynamic loader resolution and Java 17 selection.
+With a compatible Java runtime, `npm run test:vanilla` downloads an official Minecraft server JAR and checks the datapack, RCON, and region reader in a disposable loopback world. Run `npm run test:fabric` with Java 25 to exercise the Minecraft 26.4 Fabric fixture.
+
+Forge and NeoForge resolve the newest stable build for any supported release; set `SMOKE_MINECRAFT_VERSION=26.4` (Java 25) or `1.20.1` (Java 17) to exercise those paths, for example `SMOKE_MINECRAFT_VERSION=26.4 npm run test:forge`.
 
 GitHub Actions runs the build and tests on branches and pull requests. After the maintainer accepts the release, tag the tested commit with a version matching `package.json`, such as `v4.0.0`, and push the annotated tag. The release workflow verifies the tag and publishes once the checks pass.
 

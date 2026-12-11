@@ -365,7 +365,7 @@ export class AdminApiServer {
         throw new RequestError(400, "Install Minecraft first so the platform is known.");
       }
       if (!/^\d{1,3}(?:\.\d{1,3}){1,2}$/.test(version)) {
-        throw new RequestError(400, "Provide a Minecraft version such as 1.21.1.");
+        throw new RequestError(400, "Provide a Minecraft version such as 26.4 or 1.21.1.");
       }
       if (await this.services.minecraftService.isRunning()) {
         this.sendJson(res, 409, { error: "Stop Minecraft before changing its software." });
